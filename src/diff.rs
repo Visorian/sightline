@@ -1,0 +1,1455 @@
+//! `sightline diff`: the interface changes of one repository between two revisions, with the
+//! graphs of other repositories joined as `flows` joins them.
+//!
+//! Both revisions are read from Git blobs, each with the conventions it carries, and both are
+//! judged by base's checks file, so a pull request cannot weaken the rules that judge it. Edits
+//! to either file are listed first. When the conventions changed, head is also read with base's,
+//! and the edges, calls and rule findings only base's conventions find are listed as evidence the
+//! edit hides. Routes and operations compare by node key, edges and allow-list and trust entries
+//! by what they connect and the file that declares them, contract copies by content and pairing,
+//! and unresolved sites and check findings by their stable ids, so moved lines are no change.
+
+use crate::checkout::{GraphFiles, graph_with, resolve};
+use crate::checks::{self, Checks, State};
+use crate::conventions::{self, Loaded};
+use crate::flows::{Contract, HIDDEN, Item, Link, R, Repo, Section, World, parse_db};
+use crate::graph::guard::implementations;
+use crate::graph::{Cite, Edge, Node, line_count};
+use crate::sources::{self, MAX_FILE_BYTES, repo_name, split_rev};
+use crate::util::{Args, Spec};
+use anyhow::{Result, bail};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::process::ExitCode;
+
+const SPEC: Spec = Spec {
+    usage: "usage: sightline diff --repo [<name>=]<checkout> --base <rev> [--head HEAD]
+                      [--conventions <file>] [--checks <file>] [--db|--graph [<name>=]<value> ...]
+                      [--json] [--fail-on-new] [--max-chars 60000]
+  Interface changes of the repository between two revisions, built from their Git blobs with
+  the conventions each revision carries (or --conventions for both): edits to the conventions
+  and checks files; routes and operations added, removed or changed (method, path, scopes);
+  edges added or removed, joins to the other repositories included; guards added to or removed
+  from routes, or whose implementing module changed; allow-list and trust entries; contract
+  copies whose content or pairing changed; unresolved sites that appeared or disappeared; and
+  `flows --check` findings, rule findings included, new at head or resolved since base, and
+  those base's accept entries held that their evidence no longer lets them hold at head
+  (unaccepted, which count as new). Both revisions are judged by base's
+  .sightline-checks.toml (or --checks).
+  When the conventions changed, head is also read with base's, and the edges, calls and rule
+  findings that only base's conventions find are listed as evidence the edit hides, with the
+  findings accepted at head whose accept entry's evidence does not hold with base's conventions
+  (unaccepted). Other repositories join through --db and --graph, as in `flows`.
+  Added and changed items cite head, removed ones base. Prints Markdown for a pull request
+  comment or a reviewer's context, at most 25 items a group and --max-chars characters in all
+  (GitHub takes 65536 in a comment), cut at a line with a note; --json prints every item with
+  full citations.
+  Exit status: 0, also when there are changes or findings; with --fail-on-new, 1 when head has
+  a failing check finding base lacks (in any section, unresolved sites, contracts and rules
+  included) or the conventions edit hides evidence, unless base's checks accept it; 2 on any
+  error.",
+    options: &[
+        "repo",
+        "base",
+        "head",
+        "conventions",
+        "checks",
+        "db",
+        "graph",
+        "max-chars",
+    ],
+    switches: &["json", "fail-on-new"],
+    positional: 0,
+};
+
+/// Items listed per group in Markdown; `--json` lists all.
+const SHOWN: usize = 25;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Base,
+    Head,
+}
+
+struct Change {
+    change: &'static str,
+    what: String,
+    side: Side,
+    cites: Vec<(usize, Cite)>,
+    /// A check finding's section and the finding.
+    finding: Option<(&'static str, Item)>,
+    /// The keys of the routes a changed guard implementation covers, all listed in JSON.
+    routes: Option<Vec<String>>,
+}
+
+impl Change {
+    fn plain(change: &'static str, what: String, side: Side, cites: Vec<(usize, Cite)>) -> Self {
+        Self {
+            change,
+            what,
+            side,
+            cites,
+            finding: None,
+            routes: None,
+        }
+    }
+
+    /// Whether the change is a finding that counts against head.
+    fn fails(&self) -> bool {
+        self.finding.as_ref().is_some_and(|(_, i)| i.fails())
+    }
+}
+
+/// An allow-list or trust entry: caller, callee and the file declaring it.
+type EntryKey = (String, String, String);
+
+struct Group {
+    key: &'static str,
+    title: &'static str,
+    items: Vec<Change>,
+}
+
+/// Pairs items with equal keys in order; returns the base items left over, the head items left
+/// over, and the pairs.
+fn matched<K: Ord + Clone, T>(
+    base: Vec<(K, T)>,
+    head: Vec<(K, T)>,
+) -> (Vec<T>, Vec<T>, Vec<(T, T)>) {
+    let mut by: BTreeMap<K, (Vec<T>, Vec<T>)> = BTreeMap::new();
+    for (k, t) in base {
+        by.entry(k).or_default().0.push(t);
+    }
+    for (k, t) in head {
+        by.entry(k).or_default().1.push(t);
+    }
+    let (mut removed, mut added, mut both) = (Vec::new(), Vec::new(), Vec::new());
+    for (_, (b, h)) in by {
+        let n = b.len().min(h.len());
+        let (mut b, mut h) = (b.into_iter(), h.into_iter());
+        for _ in 0..n {
+            if let (Some(x), Some(y)) = (b.next(), h.next()) {
+                both.push((x, y));
+            }
+        }
+        removed.extend(b);
+        added.extend(h);
+    }
+    (removed, added, both)
+}
+
+struct Diff<'a> {
+    base: &'a World,
+    head: &'a World,
+}
+
+impl Diff<'_> {
+    fn world(&self, side: Side) -> &World {
+        match side {
+            Side::Base => self.base,
+            Side::Head => self.head,
+        }
+    }
+
+    /// A node in a few words, with its repository unless it is the diffed one; its file is in
+    /// the citation.
+    fn label(&self, w: &World, n: R) -> String {
+        let x = w.node(n);
+        let mp = || {
+            format!(
+                "`{} {}`",
+                x.method.as_deref().unwrap_or("*"),
+                x.path.as_deref().unwrap_or("/")
+            )
+        };
+        let what = match x.kind.as_str() {
+            "route" => match &x.service {
+                Some(s) => format!("{} in {s}", mp()),
+                None => mp(),
+            },
+            "operation" => format!("operation `{}`", x.name.as_deref().unwrap_or("?")),
+            "endpoint" => format!("endpoint {}", mp()),
+            "module" => format!("`{}`", x.cite.file),
+            "contract" => format!("contract `{}`", x.name.as_deref().unwrap_or(&x.cite.file)),
+            k => format!(
+                "{k} `{}`",
+                x.name.as_deref().or(x.service.as_deref()).unwrap_or(&x.key)
+            ),
+        };
+        if n.0 == 0 {
+            what
+        } else {
+            format!("{}:{what}", w.repos[n.0].name)
+        }
+    }
+
+    fn nodes(&self, kind: &str) -> Vec<Change> {
+        let of = |w: &World| -> Vec<(String, usize)> {
+            w.repos[0]
+                .g
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| n.kind == kind)
+                .map(|(i, n)| (n.key.clone(), i))
+                .collect()
+        };
+        let describe = |n: &Node| -> String {
+            let mp = format!(
+                "{} {}",
+                n.method.as_deref().unwrap_or("*"),
+                n.path.as_deref().unwrap_or("/")
+            );
+            // What an operation's detail adds to its path: its scopes.
+            let more = n
+                .detail
+                .split_once("; ")
+                .map_or(String::new(), |(_, m)| format!(" {m}"));
+            match (kind, &n.name, &n.service) {
+                ("operation", Some(name), _) => {
+                    format!("operation `{name}` `{mp}`{more} ({})", n.rule)
+                }
+                (_, _, Some(s)) => format!("route `{mp}` in {s}"),
+                _ => format!("route `{mp}`"),
+            }
+        };
+        // A route's detail is its Nitro route, which its path renders; an operation's holds its
+        // scopes.
+        let sig = |n: &Node| {
+            (
+                n.method.clone(),
+                n.path.clone(),
+                n.service.clone(),
+                (kind == "operation").then(|| n.detail.clone()),
+            )
+        };
+        let (removed, added, both) = matched(of(self.base), of(self.head));
+        let node = |w: &World, i: usize| w.node((0, i)).clone();
+        let mut out = Vec::new();
+        for (side, list, change) in [
+            (Side::Head, added, "added"),
+            (Side::Base, removed, "removed"),
+        ] {
+            for i in list {
+                let n = node(self.world(side), i);
+                out.push(Change {
+                    routes: None,
+                    change,
+                    what: describe(&n),
+                    side,
+                    cites: vec![(0, n.cite.clone())],
+                    finding: None,
+                });
+            }
+        }
+        for (b, h) in both {
+            let (nb, nh) = (node(self.base, b), node(self.head, h));
+            if sig(&nb) != sig(&nh) {
+                out.push(Change {
+                    routes: None,
+                    change: "changed",
+                    what: format!("{}, was {}", describe(&nh), describe(&nb)),
+                    side: Side::Head,
+                    cites: vec![(0, nh.cite.clone())],
+                    finding: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// Links of the diffed repository, and joins of it with the others, each join once. Contract
+    /// joins are left to [`Diff::contracts`].
+    fn links(&self) -> Vec<Change> {
+        let (removed, added, _) = matched(own_links(self.base), own_links(self.head));
+        let mut out = Vec::new();
+        for (side, list, change) in [
+            (Side::Head, added, "added"),
+            (Side::Base, removed, "removed"),
+        ] {
+            let w = self.world(side);
+            for l in list {
+                out.push(Change {
+                    routes: None,
+                    change,
+                    what: format!(
+                        "{} {} → {} ({})",
+                        l.kind,
+                        self.label(w, l.from),
+                        self.label(w, l.to),
+                        l.rule
+                    ),
+                    side,
+                    cites: l.cites.clone(),
+                    finding: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// Edges of `kind` between services in the diffed repository's own graph: allow-list
+    /// entries and caller-key trust.
+    fn entries(&self, kind: &str) -> Vec<Change> {
+        let describe = |k: &EntryKey, detail: &str| describe_entry(kind, k, detail);
+        let keyed = |w: &World| {
+            entry_list(w, kind)
+                .into_iter()
+                .map(|(k, v)| (k.clone(), (k, v)))
+                .collect::<Vec<_>>()
+        };
+        let (removed, added, both) = matched(keyed(self.base), keyed(self.head));
+        let mut out = Vec::new();
+        for (side, list, change) in [
+            (Side::Head, added, "added"),
+            (Side::Base, removed, "removed"),
+        ] {
+            for (k, (detail, cite)) in list {
+                out.push(Change {
+                    routes: None,
+                    change,
+                    what: describe(&k, &detail),
+                    side,
+                    cites: vec![(0, cite)],
+                    finding: None,
+                });
+            }
+        }
+        for ((k, (db, _)), (_, (dh, cite))) in both {
+            if db != dh {
+                out.push(Change {
+                    routes: None,
+                    change: "changed",
+                    what: describe(&k, &dh),
+                    side: Side::Head,
+                    cites: vec![(0, cite)],
+                    finding: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// Guards added to and removed from routes of the diffed repository, by guard name and route
+    /// key, so a guard call that moves is no change, and modules implementing a guard whose blob
+    /// id changed on routes it covers at both revisions (see [`implementations`]), one change
+    /// per guard and module, cited at the module.
+    fn guards(&self) -> Vec<Change> {
+        fn keyed(w: &World) -> Vec<((String, String), &Edge)> {
+            let g = &w.repos[0].g;
+            g.edges
+                .iter()
+                .filter(|e| e.kind == "guards")
+                .map(|e| ((g.nodes[e.src].key.clone(), g.nodes[e.dst].key.clone()), e))
+                .collect()
+        }
+        let (removed, added, both) = matched(keyed(self.base), keyed(self.head));
+        let mut out = Vec::new();
+        for (side, list, change) in [
+            (Side::Head, added, "added"),
+            (Side::Base, removed, "removed"),
+        ] {
+            let w = self.world(side);
+            for e in list {
+                out.push(Change::plain(
+                    change,
+                    format!(
+                        "guards {} → {} ({})",
+                        self.label(w, (0, e.src)),
+                        self.label(w, (0, e.dst)),
+                        e.rule
+                    ),
+                    side,
+                    vec![(0, e.cite.clone())],
+                ));
+            }
+        }
+        // Each module implementing a guard whose blob id differs on a route both revisions
+        // guard, with the routes it covers in that way, so one edit to a module many routes
+        // run lists once. The key holds both blob ids, so a module that changed for some
+        // routes and that other routes gain (another entry of the guard's name now covers them
+        // through it) gives two entries: one change has a base blob and the other has none, and
+        // one entry could name only one of them as what the module was.
+        type Module<'a> = (usize, &'a str, Option<&'a str>, Option<&'a str>);
+        let mut modules: BTreeMap<Module, Vec<R>> = BTreeMap::new();
+        for (b, h) in both {
+            let (was, now) = (implementations(&b.detail), implementations(&h.detail));
+            let paths: BTreeSet<&str> = was.keys().chain(now.keys()).copied().collect();
+            for path in paths {
+                let (x, y) = (was.get(path).copied(), now.get(path).copied());
+                if x == y {
+                    continue;
+                }
+                modules
+                    .entry((h.src, path, x, y))
+                    .or_default()
+                    .push((0, h.dst));
+            }
+        }
+        let blob = |b: Option<&str>| {
+            b.map_or("none".to_string(), |b| {
+                format!("blob `{}`", b.get(..12).unwrap_or(b))
+            })
+        };
+        for ((src, path, was, now), routes) in modules {
+            let shown: Vec<String> = routes
+                .iter()
+                .take(3)
+                .map(|&r| self.label(self.head, r))
+                .collect();
+            let mut shown = shown.join(", ");
+            if routes.len() > 3 {
+                shown.push_str(&format!(" and {} more", routes.len() - 3));
+            }
+            let count = match routes.len() {
+                1 => "1 route".to_string(),
+                n => format!("{n} routes"),
+            };
+            let mut c = Change::plain(
+                "changed",
+                format!(
+                    "guard implementation of {} in `{path}`: {}, was {}, for {count}: {shown}",
+                    self.label(self.head, (0, src)),
+                    blob(now),
+                    blob(was),
+                ),
+                // The module itself, at the revision that has it.
+                if now.is_some() {
+                    Side::Head
+                } else {
+                    Side::Base
+                },
+                vec![(
+                    0,
+                    Cite {
+                        file: path.to_string(),
+                        start: 1,
+                        end: 1,
+                    },
+                )],
+            );
+            let g = &self.head.repos[0].g;
+            c.routes = Some(routes.iter().map(|r| g.nodes[r.1].key.clone()).collect());
+            out.push(c);
+        }
+        out
+    }
+
+    /// Contract files of the diffed repository whose content changed, or whose copies now
+    /// differ, agree again, lost or regained a counterpart.
+    fn contracts(&self) -> Vec<Change> {
+        let (cb, ch) = (self.base.contracts(), self.head.contracts());
+        let names: BTreeSet<&String> = cb.keys().chain(ch.keys()).collect();
+        let mut out = Vec::new();
+        for name in names {
+            let mine = |w: &World, c: Option<&Contract>| -> Vec<(String, Option<String>)> {
+                c.map(|c| {
+                    c.copies
+                        .iter()
+                        .filter(|n| n.0 == 0)
+                        .map(|&n| (w.node(n).cite.file.clone(), w.node(n).blob.clone()))
+                        .collect()
+                })
+                .unwrap_or_default()
+            };
+            let (b, h) = (cb.get(name), ch.get(name));
+            let (mb, mh) = (mine(self.base, b), mine(self.head, h));
+            let change = match (mb.is_empty(), mh.is_empty()) {
+                (true, true) => continue,
+                (true, false) => "added",
+                (false, true) => "removed",
+                _ if mb != mh => "changed",
+                _ => "",
+            };
+            let differs = |c: Option<&Contract>| c.is_some_and(|c| c.contents > 1);
+            let missing = |c: Option<&Contract>| c.map(|c| c.missing.clone()).unwrap_or_default();
+            let others = |w: &World, c: Option<&Contract>| -> Vec<String> {
+                let names: BTreeSet<&str> = c
+                    .map(|c| {
+                        c.copies
+                            .iter()
+                            .filter(|n| n.0 != 0)
+                            .map(|n| w.repos[n.0].name.as_str())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                names.into_iter().map(str::to_string).collect()
+            };
+            let mut notes = Vec::new();
+            let held = others(self.head, h);
+            if change != "removed" {
+                if held.is_empty() {
+                    if !others(self.base, b).is_empty() {
+                        notes.push("no other repository holds a copy any more".to_string());
+                    }
+                } else if differs(h) {
+                    if !change.is_empty() || !differs(b) {
+                        notes.push(format!("now differs from {}", held.join(" and ")));
+                    }
+                } else if !change.is_empty() || differs(b) {
+                    notes.push(format!("matches {}", held.join(" and ")));
+                }
+            }
+            let (gone, now) = (missing(b), missing(h));
+            if gone != now {
+                if now.is_empty() {
+                    notes.push("every place keeping its contract holds a copy again".into());
+                } else {
+                    notes.push(format!("no copy in {}", now.join(" and ")));
+                }
+            }
+            if change.is_empty() && notes.is_empty() {
+                continue;
+            }
+            let side = if change == "removed" {
+                Side::Base
+            } else {
+                Side::Head
+            };
+            let w = self.world(side);
+            let c = if side == Side::Base { b } else { h };
+            let mut what = format!("`{name}`");
+            if !notes.is_empty() {
+                what.push_str(", ");
+                what.push_str(&notes.join(", "));
+            }
+            out.push(Change {
+                routes: None,
+                change: if change.is_empty() { "changed" } else { change },
+                what,
+                side,
+                cites: c
+                    .map(|c| {
+                        c.copies
+                            .iter()
+                            .map(|&n| (n.0, w.node(n).cite.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                finding: None,
+            });
+        }
+        out
+    }
+}
+
+/// Edges of `kind` between services in the diffed repository's own graph, keyed by caller,
+/// callee and the declaring file, with their detail and citation.
+fn entry_list(w: &World, kind: &str) -> Vec<(EntryKey, (String, Cite))> {
+    let g = &w.repos[0].g;
+    let svc = |i: usize| g.nodes[i].service.clone().unwrap_or_default();
+    g.edges
+        .iter()
+        .filter(|e| e.kind == kind)
+        .map(|e| {
+            (
+                (svc(e.src), svc(e.dst), e.cite.file.clone()),
+                (e.detail.clone(), e.cite.clone()),
+            )
+        })
+        .collect()
+}
+
+fn describe_entry(kind: &str, (a, b, _): &EntryKey, detail: &str) -> String {
+    if kind == "allows" {
+        format!("`{a}` may call `{b}`")
+    } else if detail.is_empty() {
+        format!("`{b}` trusts keys of `{a}`")
+    } else {
+        format!("`{b}` trusts keys of `{a}` ({detail})")
+    }
+}
+
+/// The links of [`Diff::links`] keyed by kind, rule, both ends and the file of the first
+/// citation.
+fn own_links(w: &World) -> Vec<(String, &Link)> {
+    let key = |n: R| format!("{}:{}", w.repos[n.0].name, w.node(n).key);
+    w.links
+        .iter()
+        .filter(|l| (l.from.0 == 0 || l.to.0 == 0) && l.kind != "same-contract")
+        .filter(|l| !l.kind.starts_with("same-") || key(l.from) < key(l.to))
+        .map(|l| {
+            let file = l.cites.first().map(|(_, c)| c.file.clone());
+            let k = [
+                &l.kind,
+                &l.rule,
+                &key(l.from),
+                &key(l.to),
+                &file.unwrap_or_default(),
+            ];
+            (k.map(String::as_str).join("\u{1f}"), l)
+        })
+        .collect()
+}
+
+/// Every finding of a report by id, with its section, for the sections `keep` accepts.
+fn by_id(s: &[Section], keep: impl Fn(&str) -> bool) -> BTreeMap<String, (&'static str, &Item)> {
+    s.iter()
+        .filter(|s| keep(s.key))
+        .flat_map(|s| s.items.iter().map(move |i| (i.id.clone(), (s.key, i))))
+        .collect()
+}
+
+/// Findings new at head and resolved since base, by id, for the given sections or all others.
+fn findings(
+    base: &[Section],
+    head: &[Section],
+    keep: impl Fn(&str) -> bool,
+    words: (&'static str, &'static str),
+) -> Vec<Change> {
+    let (b, h) = (by_id(base, &keep), by_id(head, &keep));
+    let mut out = Vec::new();
+    for (side, from, other, change) in
+        [(Side::Head, &h, &b, words.0), (Side::Base, &b, &h, words.1)]
+    {
+        for (id, (key, i)) in from {
+            if !other.contains_key(id) {
+                out.push(Change {
+                    routes: None,
+                    change,
+                    what: i.what.clone(),
+                    side,
+                    cites: i.cites.clone(),
+                    finding: Some((key, (*i).clone())),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// A file at the root of both revisions: its blob and text at base and at head, where it exists.
+type Edit = (Option<(String, String)>, Option<(String, String)>);
+
+fn file_edit((b, h): &Edit) -> Option<Edit> {
+    let blob = |x: &Option<(String, String)>| x.as_ref().map(|(b, _)| b.clone());
+    (blob(b) != blob(h)).then(|| (b.clone(), h.clone()))
+}
+
+/// The whole of a root file at the side that holds it.
+fn whole(path: &str, side: &Option<(String, String)>) -> Vec<(usize, Cite)> {
+    side.iter()
+        .map(|(_, text)| {
+            (
+                0,
+                Cite {
+                    file: path.to_string(),
+                    start: 1,
+                    end: line_count(text),
+                },
+            )
+        })
+        .collect()
+}
+
+/// How a checks file's rules and accept entries changed, in a few words.
+fn checks_edit(base: &Checks, head: &Checks) -> Vec<String> {
+    let mut out = Vec::new();
+    let sig = |r: &checks::Rule| {
+        format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            r.kind, r.from, r.to, r.guards, r.reach, r.enforce, r.reference
+        )
+    };
+    for r in &base.rules {
+        match head.rules.iter().find(|x| x.id == r.id) {
+            None => out.push(format!("rule `{}` removed", r.id)),
+            Some(x) if sig(x) != sig(r) => out.push(format!("rule `{}` changed", r.id)),
+            Some(_) => {}
+        }
+    }
+    for r in head
+        .rules
+        .iter()
+        .filter(|x| !base.rules.iter().any(|r| r.id == x.id))
+    {
+        out.push(format!("rule `{}` added", r.id));
+    }
+    let names = |c: &Checks| -> Vec<String> { c.zones.iter().map(|z| z.name.clone()).collect() };
+    let (bz, hz) = (names(base), names(head));
+    for z in &base.zones {
+        match head.zones.iter().find(|x| x.name == z.name) {
+            None => out.push(format!("zone `{}` removed", z.name)),
+            Some(x) if x.members != z.members => out.push(format!("zone `{}` changed", z.name)),
+            Some(_) => {}
+        }
+    }
+    for z in hz.iter().filter(|z| !bz.contains(z)) {
+        out.push(format!("zone `{z}` added"));
+    }
+    let common = |a: &[String], b: &[String]| -> Vec<String> {
+        a.iter().filter(|x| b.contains(x)).cloned().collect()
+    };
+    if common(&bz, &hz) != common(&hz, &bz) {
+        out.push("zones reordered".into());
+    }
+    for a in &base.accepts {
+        let Some(x) = head.accepts.iter().find(|x| x.id == a.id) else {
+            out.push(format!("accept `{}` removed", a.id));
+            continue;
+        };
+        if x.reason != a.reason {
+            out.push(format!("accept `{}` changed", a.id));
+        }
+        // What changed in its evidence, by selector as written.
+        let sel = |e: &[crate::evidence::Evidence]| -> BTreeMap<String, String> {
+            e.iter()
+                .map(|e| (e.text.clone(), e.recorded.clone()))
+                .collect()
+        };
+        let (b, h) = (sel(&a.evidence), sel(&x.evidence));
+        for (text, recorded) in &b {
+            match h.get(text) {
+                None => out.push(format!("accept `{}`: evidence `{text}` removed", a.id)),
+                Some(r) if r != recorded => {
+                    out.push(format!("accept `{}`: evidence `{text}` changed", a.id));
+                }
+                Some(_) => {}
+            }
+        }
+        for text in h.keys().filter(|t| !b.contains_key(*t)) {
+            out.push(format!("accept `{}`: evidence `{text}` added", a.id));
+        }
+    }
+    for a in head
+        .accepts
+        .iter()
+        .filter(|x| !base.accepts.iter().any(|a| a.id == x.id))
+    {
+        out.push(format!("accept `{}` added", a.id));
+    }
+    out
+}
+
+/// Services and gateways of the diffed repository whose zone differs between the zones of
+/// base's checks file and head's, cited at head where head has them.
+fn zone_moves(d: &Diff, base: &Checks, head: &Checks) -> Vec<Change> {
+    let (bz, hz): (Vec<_>, Vec<_>) = (base.zones.iter().collect(), head.zones.iter().collect());
+    let mut subjects: BTreeMap<(checks::Class, String), (Side, Cite)> =
+        checks::subjects(&d.base.repos[0].g)
+            .into_iter()
+            .map(|(k, c)| (k, (Side::Base, c)))
+            .collect();
+    subjects.extend(
+        checks::subjects(&d.head.repos[0].g)
+            .into_iter()
+            .map(|(k, c)| (k, (Side::Head, c))),
+    );
+    let zone = |z: Option<&str>| z.map_or("no zone".to_string(), |z| format!("zone `{z}`"));
+    let mut out = Vec::new();
+    for ((class, name), (side, cite)) in subjects {
+        let (was, now) = (
+            checks::zone_of(&bz, class, &name),
+            checks::zone_of(&hz, class, &name),
+        );
+        if was != now {
+            out.push(Change::plain(
+                "moved",
+                format!(
+                    "{} `{name}` from {} to {}",
+                    class.as_str(),
+                    zone(was),
+                    zone(now)
+                ),
+                side,
+                vec![(0, cite)],
+            ));
+        }
+    }
+    out
+}
+
+/// Edits to the checks and conventions files between the revisions, given the files at base
+/// and head.
+fn file_edits(
+    (checks_at, conventions_at): (&Edit, &Edit),
+    (base, head): (&str, &str),
+    checks_file: Option<&str>,
+    conventions_file: Option<&str>,
+) -> Result<Vec<Change>> {
+    let mut out = Vec::new();
+    let change = |(b, h): &Edit| match (b, h) {
+        (None, _) => "added",
+        (_, None) => "removed",
+        _ => "changed",
+    };
+    let side = |(_, h): &Edit| if h.is_some() { Side::Head } else { Side::Base };
+    let cites = |path: &str, (b, h): &Edit| {
+        if h.is_some() {
+            whole(path, h)
+        } else {
+            whole(path, b)
+        }
+    };
+    if let Some(e) = file_edit(checks_at) {
+        let parsed = |x: &Option<(String, String)>, at: &str| -> Result<Checks, String> {
+            x.as_ref().map_or(Ok(Checks::default()), |(_, t)| {
+                checks::parse(t, &format!("{} at {at}", checks::FILE)).map_err(|e| format!("{e:#}"))
+            })
+        };
+        let mut what = format!("`{}`", checks::FILE);
+        match (parsed(&e.0, base), parsed(&e.1, head)) {
+            (Ok(b), Ok(h)) => {
+                let parts = checks_edit(&b, &h);
+                if !parts.is_empty() {
+                    what.push_str(&format!(": {}", parts.join(", ")));
+                }
+            }
+            (b, h) => {
+                let errs: Vec<String> = [("base", b.err()), ("head", h.err())]
+                    .into_iter()
+                    .filter_map(|(side, e)| {
+                        e.map(|e| format!("{side}'s file does not parse ({e})"))
+                    })
+                    .collect();
+                what.push_str(&format!(": {}", errs.join(", ")));
+            }
+        }
+        what.push_str(match (checks_file, &e.0) {
+            (Some(_), _) => "; --checks judges both revisions",
+            (None, Some(_)) => "; base's file judges both revisions",
+            (None, None) => "; not applied, since base carries no checks file",
+        });
+        out.push(Change::plain(
+            change(&e),
+            what,
+            side(&e),
+            cites(checks::FILE, &e),
+        ));
+    }
+    if let Some(e) = file_edit(conventions_at) {
+        let what = if conventions_file.is_some() {
+            format!(
+                "`{}`; --conventions replaces it at both revisions",
+                conventions::FILE
+            )
+        } else {
+            format!(
+                "`{}`; head is also read with base's conventions, and what only they find is \
+                 listed as hidden evidence",
+                conventions::FILE
+            )
+        };
+        out.push(Change::plain(
+            change(&e),
+            what,
+            side(&e),
+            cites(conventions::FILE, &e),
+        ));
+    }
+    Ok(out)
+}
+
+/// Evidence in `hb` (head read with base's conventions) that `h` (head with its own) lacks:
+/// links, allow-list and trust entries, failing findings of every section, and findings an
+/// accept entry holds in `h` but not in `hb`, since its evidence does not hold there. Links and
+/// entries are findings with an id `hidden:...` that base's accept entries may hold; findings
+/// keep their own ids. Also returns the ids of the `hidden:` accept entries that hold one.
+fn hidden(
+    hb: &World,
+    h: &World,
+    rhb: &[Section],
+    rh: &[Section],
+    checks: &Checks,
+) -> (Vec<Change>, BTreeSet<String>) {
+    let mut out = Vec::new();
+    let mut held = BTreeSet::new();
+    let lapses = checks.lapses(hb);
+    let mut finding = |id: String, what: &str, cites: &[(usize, Cite)]| {
+        let mut item = Item {
+            what: what.to_string(),
+            cites: cites.to_vec(),
+            id,
+            ..Default::default()
+        };
+        // The first entry that holds it, or with evidence that does not hold, the next.
+        for (a, lapse) in checks.accepts.iter().zip(&lapses) {
+            if a.holds(hb, &item) {
+                held.insert(a.id.clone());
+                checks::accept(&mut item, a, lapse.as_deref());
+                if item.state == State::Accepted {
+                    break;
+                }
+            }
+        }
+        item
+    };
+    let d = Diff { base: hb, head: h };
+    fn keyed(w: &World) -> Vec<(String, (String, &Link))> {
+        own_links(w)
+            .into_iter()
+            .map(|(k, l)| (k.clone(), (k, l)))
+            .collect()
+    }
+    let (gone, _, _) = matched(keyed(hb), keyed(h));
+    for (k, l) in gone {
+        let parts: Vec<&str> = k.split('\u{1f}').collect();
+        let id = format!(
+            "{HIDDEN}{}:{}:{}->{}@{}",
+            parts[0], parts[1], parts[2], parts[3], parts[4]
+        );
+        let what = format!(
+            "{} {} → {} ({}), found only with base's conventions",
+            l.kind,
+            d.label(hb, l.from),
+            d.label(hb, l.to),
+            l.rule
+        );
+        out.push(Change {
+            routes: None,
+            change: "hidden",
+            finding: Some(("hidden", finding(id, &what, &l.cites))),
+            what,
+            side: Side::Head,
+            cites: l.cites.clone(),
+        });
+    }
+    for kind in ["allows", "trusts"] {
+        let keyed = |w: &World| {
+            entry_list(w, kind)
+                .into_iter()
+                .map(|(k, v)| (k.clone(), (k, v)))
+                .collect::<Vec<_>>()
+        };
+        let (gone, _, _) = matched(keyed(hb), keyed(h));
+        for (k, (detail, cite)) in gone {
+            let id = format!("{HIDDEN}{kind}:{}->{}@{}", k.0, k.1, k.2);
+            let what = format!(
+                "{}, found only with base's conventions",
+                describe_entry(kind, &k, &detail)
+            );
+            let cites = vec![(0, cite)];
+            out.push(Change {
+                routes: None,
+                change: "hidden",
+                finding: Some(("hidden", finding(id, &what, &cites))),
+                what,
+                side: Side::Head,
+                cites,
+            });
+        }
+    }
+    let now = by_id(rh, |_| true);
+    for (id, (key, i)) in by_id(rhb, |_| true) {
+        if !i.fails() {
+            continue;
+        }
+        // A finding an accept entry holds at head whose evidence does not hold with base's
+        // conventions: the references a `callers:` selector pins depend on the packages and
+        // auto-imports the conventions find, so the edit may hide one.
+        let (change, what) = match now.get(&id) {
+            None => (
+                "hidden",
+                format!("{}, found only with base's conventions", i.what),
+            ),
+            Some((_, h)) if h.state == State::Accepted && i.lapsed.is_some() => (
+                "unaccepted",
+                format!(
+                    "{}, accepted at head but not with base's conventions",
+                    i.what
+                ),
+            ),
+            Some(_) => continue,
+        };
+        out.push(Change {
+            routes: None,
+            change,
+            what,
+            side: Side::Head,
+            cites: i.cites.clone(),
+            finding: Some((key, i.clone())),
+        });
+    }
+    (out, held)
+}
+
+/// The Markdown cut at a line so that it and the note on the cut fit `max` characters.
+fn truncate(md: String, max: usize) -> String {
+    if md.chars().count() <= max {
+        return md;
+    }
+    let total = md.chars().count();
+    let note = |kept: usize| {
+        format!(
+            "\n_Cut at {kept} of {total} characters; `sightline diff --json` lists every item._\n"
+        )
+    };
+    let room = max.saturating_sub(note(total).chars().count());
+    let mut kept: String = md.chars().take(room).collect();
+    if let Some(i) = kept.rfind('\n') {
+        kept.truncate(i + 1);
+    }
+    let n = kept.chars().count();
+    kept + &note(n)
+}
+
+fn md_cite(w: &World, (r, c): &(usize, Cite)) -> String {
+    let lines = if c.start == c.end {
+        c.start.to_string()
+    } else {
+        format!("{}-{}", c.start, c.end)
+    };
+    if *r == 0 {
+        format!("`{}:{lines}`", c.file)
+    } else {
+        format!("`{}:{}:{lines}`", w.repos[*r].name, c.file)
+    }
+}
+
+/// A finding's status, enforcement and state where they are not the defaults, as Markdown.
+fn md_tags(i: &Item) -> String {
+    let mut out = i.tags();
+    if let Some(r) = &i.reason {
+        out.push_str(&format!("[accepted: {r}] "));
+    } else if let Some(why) = &i.lapsed {
+        out.push_str(&format!("[not accepted: {why}] "));
+    }
+    out
+}
+
+fn markdown(d: &Diff, groups: &[Group], new: &[(&str, usize)], checks: &[String]) -> String {
+    let (b, h) = (&d.base.repos[0], &d.head.repos[0]);
+    let mut out = format!(
+        "### Interface changes in `{}`\n\nbase `{}` → head `{}`",
+        b.name, b.revision, h.revision
+    );
+    let joined: Vec<String> = d.head.repos[1..]
+        .iter()
+        .map(|r| format!("`{}` at `{}`", r.name, r.revision))
+        .collect();
+    if !joined.is_empty() {
+        out.push_str(&format!(", joined with {}", joined.join(", ")));
+    }
+    out.push_str(". Added and changed items cite head, removed ones base.");
+    if !checks.is_empty() {
+        out.push_str(&format!(
+            " Both revisions are judged by the checks of {}.",
+            checks
+                .iter()
+                .map(|c| format!("`{c}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    out.push('\n');
+    if groups.iter().all(|g| g.items.is_empty()) {
+        out.push_str("\nNo interface changes.\n");
+        return out;
+    }
+    let total: usize = new.iter().map(|(_, n)| n).sum();
+    if total == 0 {
+        out.push_str("\nNo check finding is new at head.\n");
+    } else {
+        let by: Vec<String> = new.iter().map(|(t, n)| format!("{t} {n}")).collect();
+        out.push_str(&format!(
+            "\nCheck findings new at head: {total} ({}).\n",
+            by.join(", ")
+        ));
+    }
+    for g in groups.iter().filter(|g| !g.items.is_empty()) {
+        out.push_str(&format!("\n#### {} ({})\n\n", g.title, g.items.len()));
+        for c in g.items.iter().take(SHOWN) {
+            let w = d.world(c.side);
+            let mut cites: Vec<String> = c.cites.iter().take(3).map(|x| md_cite(w, x)).collect();
+            if c.cites.len() > 3 {
+                cites.push(format!("{} more", c.cites.len() - 3));
+            }
+            let (tags, id) = c
+                .finding
+                .as_ref()
+                .map_or((String::new(), String::new()), |(_, i)| {
+                    (md_tags(i), format!(" `{}`", i.id))
+                });
+            let at = if cites.is_empty() {
+                String::new()
+            } else {
+                format!(" at {}", cites.join(", "))
+            };
+            out.push_str(&format!("- {} {tags}{}{at}{id}\n", c.change, c.what));
+        }
+        if g.items.len() > SHOWN {
+            out.push_str(&format!(
+                "- and {} more; `--json` lists all\n",
+                g.items.len() - SHOWN
+            ));
+        }
+    }
+    out
+}
+
+fn to_json(d: &Diff, groups: &[Group], new: &[(&str, usize)], checks: &[String]) -> Value {
+    let (b, h) = (&d.base.repos[0], &d.head.repos[0]);
+    let mut out = json!({
+        "repo": b.name,
+        "base": b.revision,
+        "head": h.revision,
+        "joined": d.head.repos[1..].iter().map(|r| json!({"name": r.name, "revision": r.revision})).collect::<Vec<_>>(),
+        "checks": checks,
+        "new_findings": new.iter().map(|(_, n)| n).sum::<usize>(),
+    });
+    for g in groups {
+        let items: Vec<Value> = g
+            .items
+            .iter()
+            .map(|c| {
+                let w = d.world(c.side);
+                let mut v = json!({
+                    "change": c.change,
+                    "what": c.what,
+                    "at": if c.side == Side::Base { "base" } else { "head" },
+                    "cites": c.cites.iter().map(|(r, x)| w.cite_json(*r, x)).collect::<Vec<_>>(),
+                });
+                if let Some(routes) = &c.routes {
+                    v["routes"] = json!(routes);
+                }
+                if let Some((section, i)) = &c.finding {
+                    let f = w.item_json(i);
+                    for k in [
+                        "id",
+                        "status",
+                        "enforce",
+                        "state",
+                        "reason",
+                        "not_accepted",
+                        "rule",
+                        "ref",
+                    ] {
+                        if let Some(x) = f.get(k) {
+                            v[k] = x.clone();
+                        }
+                    }
+                    v["section"] = json!(section);
+                }
+                v
+            })
+            .collect();
+        out[g.key] = Value::Array(items);
+    }
+    out
+}
+
+pub fn run(raw: &[String]) -> Result<ExitCode> {
+    let Some(a) = Args::parse(raw, &SPEC)? else {
+        return Ok(ExitCode::SUCCESS);
+    };
+    let max_chars = a.num("max-chars", 60_000usize)?;
+    if max_chars < 1000 {
+        bail!("--max-chars must be at least 1000");
+    }
+    let [spec] = a.all("repo")[..] else {
+        bail!("give the repository to compare as one --repo; join others with --db or --graph");
+    };
+    let (given, value) = parse_db(spec);
+    let (checkout, at) = split_rev(value);
+    if at.is_some() {
+        bail!("--repo names the checkout; give the revisions with --base and --head");
+    }
+    let dir = repo_name(checkout);
+    let conventions_file = match a.all("conventions")[..] {
+        [] => None,
+        [c] => match parse_db(c) {
+            (Some(n), f) if Some(n) == given || n == dir => Some(f),
+            (Some(n), _) => {
+                bail!("--conventions names {n:?}; only the --repo is read from a checkout")
+            }
+            (None, f) => Some(f),
+        },
+        _ => bail!("give one --conventions file"),
+    };
+    let base_sha = resolve(checkout, a.req("base")?)?;
+    let head_sha = resolve(checkout, a.opt("head").unwrap_or("HEAD"))?;
+    // The root files at both revisions, read once for loading and for their edits.
+    let both = |path: &str| -> Result<Edit> {
+        Ok((
+            conventions::blob_at(checkout, &base_sha, path)?,
+            conventions::blob_at(checkout, &head_sha, path)?,
+        ))
+    };
+    let conventions_at = both(conventions::FILE)?;
+    let checks_at = both(checks::FILE)?;
+    let load = |found: &Option<(String, String)>, sha: &str| match conventions_file {
+        Some(f) => conventions::load_file(f),
+        None => conventions::from_blob(found.clone(), sha),
+    };
+    let base_conv = load(&conventions_at.0, &base_sha)?;
+    let head_conv = load(&conventions_at.1, &head_sha)?;
+    // Base names the repository, so ids compare across the revisions.
+    let name = given.map_or_else(
+        || base_conv.conv.name.clone().unwrap_or_else(|| dir.clone()),
+        str::to_string,
+    );
+    let others = sources::parse_of(&a, &["db", "graph"])?;
+    if others.iter().any(|o| o.name == name) {
+        bail!("two repositories are named {name:?}; name them with <name>=<value>");
+    }
+    let (others, _) = sources::load(&others, None)?;
+    let checks = match a.opt("checks") {
+        Some(f) => checks::load_file(f)?,
+        None => checks::from_blob(checks_at.0.clone(), &base_sha)?
+            .map(|(c, _)| c.owned_by(&name))
+            .unwrap_or_default(),
+    };
+    // The evidence selectors of the checks that name the diffed repository, which a selector
+    // without a prefix in a --checks file names too.
+    let selectors: Vec<_> = crate::evidence::wanted(&checks, Some(&name))
+        .remove(&name)
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    // Each revision reuses the files the one before read as they are, with their trees.
+    let mut kept = GraphFiles::default();
+    let mut world = |sha: &str, loaded: &Loaded, what: &str| -> Result<World> {
+        let (g, digests) = graph_with(
+            checkout,
+            sha,
+            MAX_FILE_BYTES,
+            sources::threads(),
+            &loaded.conv,
+            &mut kept,
+            &selectors,
+        )?;
+        eprintln!("{name} {what}: conventions {}", loaded.describe());
+        let mut repos = vec![Repo {
+            name: name.clone(),
+            revision: sha.to_string(),
+            g,
+            checks: None,
+            evidence: Some(digests),
+        }];
+        repos.extend(others.iter().cloned());
+        Ok(World::new(repos))
+    };
+    let base = world(&base_sha, &base_conv, "base")?;
+    let head = world(&head_sha, &head_conv, "head")?;
+    let blob = |l: &Loaded| l.source.as_ref().map(|(_, b)| b.clone());
+    let head_by_base = if blob(&base_conv) == blob(&head_conv) {
+        None
+    } else {
+        Some(world(
+            &head_sha,
+            &base_conv,
+            "head with base's conventions",
+        )?)
+    };
+    // The comparison needs the graphs only, not the files and trees they were read from.
+    drop(kept);
+    let d = Diff {
+        base: &base,
+        head: &head,
+    };
+    // Base's checks name what base has; at head a selector may name nothing any more.
+    let rb = base.report(&checks, true)?;
+    let rh = head.report(&checks, false)?;
+    let own = |k: &str| {
+        matches!(
+            k,
+            "unresolved" | "contracts_diverged" | "contracts_unpaired"
+        )
+    };
+    let mut found = findings(&rb.sections, &rh.sections, |k| !own(k), ("new", "resolved"));
+    // Findings base's accept entries held that their evidence no longer lets them hold at head:
+    // listed here whatever their section, and new for --fail-on-new.
+    let accepted_at_base: BTreeSet<&str> = rb
+        .sections
+        .iter()
+        .flat_map(|s| &s.items)
+        .filter(|i| i.state == State::Accepted)
+        .map(|i| i.id.as_str())
+        .collect();
+    let mut unaccepted: BTreeSet<&str> = BTreeSet::new();
+    for s in &rh.sections {
+        for i in &s.items {
+            if i.lapsed.is_some() && accepted_at_base.contains(i.id.as_str()) {
+                unaccepted.insert(&i.id);
+                found.push(Change {
+                    routes: None,
+                    change: "unaccepted",
+                    what: i.what.clone(),
+                    side: Side::Head,
+                    cites: i.cites.clone(),
+                    finding: Some((s.key, i.clone())),
+                });
+            }
+        }
+    }
+    // Accept entries that held as many findings as their count at base and do not at head.
+    let unheld_before: BTreeSet<(&str, usize)> =
+        rb.unheld.iter().map(|(a, n)| (a.id.as_str(), *n)).collect();
+    for (a, n) in rh
+        .unheld
+        .iter()
+        .filter(|(a, n)| !unheld_before.contains(&(a.id.as_str(), *n)) && !a.id.starts_with(HIDDEN))
+    {
+        let what = if *n == 0 {
+            format!(
+                "accept entry `{}` holds no finding at head ({})",
+                a.id, a.reason
+            )
+        } else {
+            format!(
+                "accept entry `{}` holds {n} findings at head, and its count is {} ({})",
+                a.id, a.count, a.reason
+            )
+        };
+        found.push(Change::plain(
+            if *n == 0 { "stale" } else { "loose" },
+            what,
+            Side::Head,
+            Vec::new(),
+        ));
+    }
+    let (mut hidden_items, held) = match &head_by_base {
+        Some(hb) => {
+            let rhb = hb.report(&checks, false)?;
+            hidden(hb, &head, &rhb.sections, &rh.sections, &checks)
+        }
+        None => Default::default(),
+    };
+    // Accept entries for hidden evidence there is none of: listed, not counted.
+    for a in checks
+        .accepts
+        .iter()
+        .filter(|a| a.id.starts_with(HIDDEN) && !held.contains(&a.id))
+    {
+        hidden_items.push(Change::plain(
+            "stale",
+            format!(
+                "accept entry `{}` holds no hidden evidence at head ({})",
+                a.id, a.reason
+            ),
+            Side::Head,
+            Vec::new(),
+        ));
+    }
+    let mut groups = vec![Group {
+        key: "files",
+        title: "Checks and conventions files",
+        items: file_edits(
+            (&checks_at, &conventions_at),
+            (&base_sha, &head_sha),
+            a.opt("checks"),
+            conventions_file,
+        )?,
+    }];
+    // The zones of the repository's own checks file at both revisions, when either declares
+    // some and both parse; the files group says which does not parse. They are listed even when
+    // --checks judges the revisions, and do not count for --fail-on-new.
+    let own_checks = |x: &Option<(String, String)>, at: &str| {
+        x.as_ref().map_or(Some(Checks::default()), |(_, t)| {
+            checks::parse(t, &format!("{} at {at}", checks::FILE)).ok()
+        })
+    };
+    if let (Some(b), Some(h)) = (
+        own_checks(&checks_at.0, &base_sha),
+        own_checks(&checks_at.1, &head_sha),
+    ) && !(b.zones.is_empty() && h.zones.is_empty())
+    {
+        groups.push(Group {
+            key: "zones",
+            title: "Zones of the repository's own checks file",
+            items: zone_moves(&d, &b, &h),
+        });
+    }
+    groups.extend([
+        Group {
+            key: "hidden",
+            title: "Evidence the conventions edit hides",
+            items: hidden_items,
+        },
+        Group {
+            key: "findings",
+            title: "Check findings",
+            items: found,
+        },
+        Group {
+            key: "routes",
+            title: "Routes",
+            items: d.nodes("route"),
+        },
+        Group {
+            key: "operations",
+            title: "Operations",
+            items: d.nodes("operation"),
+        },
+        Group {
+            key: "edges",
+            title: "Edges",
+            items: d.links(),
+        },
+        Group {
+            key: "guards",
+            title: "Guards",
+            items: d.guards(),
+        },
+        Group {
+            key: "allow_list",
+            title: "Allow-list entries",
+            items: d.entries("allows"),
+        },
+        Group {
+            key: "trust",
+            title: "Trust entries",
+            items: d.entries("trusts"),
+        },
+        Group {
+            key: "contracts",
+            title: "Contract copies",
+            items: d.contracts(),
+        },
+        Group {
+            key: "unresolved",
+            title: "Unresolved sites",
+            items: findings(
+                &rb.sections,
+                &rh.sections,
+                |k| k == "unresolved",
+                ("appeared", "disappeared"),
+            ),
+        },
+    ]);
+    // Failing findings new at head, by the title of their section, and hidden evidence. A
+    // finding base accepted whose accept entry no longer holds it at head counts as new.
+    let before: BTreeSet<&str> = rb
+        .sections
+        .iter()
+        .flat_map(|s| s.items.iter().map(|i| i.id.as_str()))
+        .filter(|id| !unaccepted.contains(id))
+        .collect();
+    let mut new: Vec<(&str, usize)> = rh
+        .sections
+        .iter()
+        .map(|s| {
+            let n = s
+                .items
+                .iter()
+                .filter(|i| i.fails() && !before.contains(i.id.as_str()))
+                .count();
+            (s.title, n)
+        })
+        .collect();
+    new.push((
+        "evidence the conventions edit hides",
+        groups
+            .iter()
+            .filter(|g| g.key == "hidden")
+            .flat_map(|g| &g.items)
+            .filter(|c| matches!(c.change, "hidden" | "unaccepted") && c.fails())
+            .count(),
+    ));
+    new.retain(|(_, n)| *n > 0);
+    if a.switch("json") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&to_json(&d, &groups, &new, &checks.origins))?
+        );
+    } else {
+        print!(
+            "{}",
+            truncate(markdown(&d, &groups, &new, &checks.origins), max_chars)
+        );
+    }
+    Ok(if a.switch("fail-on-new") && !new.is_empty() {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}

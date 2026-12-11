@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+# One release run per tag, never cancelled once it may have published.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Linux x86_64 binary
+    # The oldest supported runner: the binary needs its glibc (2.34) or newer.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # The Rust version flake.nix pins, from rustup, so the binary links against the runner's
+      # glibc rather than the Nix store.
+      - name: Install the pinned Rust version
+        run: |
+          version=$(nix eval --inputs-from . --raw nixpkgs#rustc.version)
+          rustup toolchain install "$version" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --locked
+      - name: Smoke-run flows --check on the fixture
+        run: tests/smoke.sh target/release/sightline
+      - name: Package
+        run: |
+          mkdir dist
+          cp target/release/sightline dist/sightline-x86_64-linux
+          cd dist && sha256sum sightline-x86_64-linux > sightline-x86_64-linux.sha256
+      # The slim build CI pipelines download: graph, flows and diff without the index and MCP
+      # crates. It stays in this job, so it costs no extra runner.
+      - name: Build the slim CI binary
+        run: cargo build --release --locked --no-default-features
+      - name: Smoke-run the slim CI binary
+        run: |
+          tests/smoke.sh target/release/sightline
+          # The slim build refuses index with exit 2; the full build would run it.
+          rc=0
+          target/release/sightline index --help > /dev/null 2>&1 || rc=$?
+          test "$rc" -eq 2
+      - name: Package the slim CI binary
+        run: |
+          cp target/release/sightline dist/sightline-ci-x86_64-linux
+          cd dist && sha256sum sightline-ci-x86_64-linux > sightline-ci-x86_64-linux.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          # Only the publish job reads it; the release keeps the files.
+          retention-days: 1
+
+  publish:
+    name: GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/sightline-x86_64-linux dist/sightline-x86_64-linux.sha256 \
+            dist/sightline-ci-x86_64-linux dist/sightline-ci-x86_64-linux.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes

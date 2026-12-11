@@ -1,0 +1,815 @@
+{
+  "provenance": {
+    "generator": "tests/router/generate.mjs",
+    "node": "v24.22.3",
+    "h3": "1.15.11",
+    "radix3": "1.1.2",
+    "ufo": "1.6.4",
+    "nitropack": "2.13.4 (scanServerRoutes, scanDir, scanHandlers copied into the generator)"
+  },
+  "sort": {
+    "input": [
+      "things/index.get.ts",
+      "things/[id].get.ts",
+      "things/[id]/sub.get.ts",
+      "things.get.ts",
+      "things/special.get.ts",
+      "things/Special.get.ts",
+      "things/_hidden.get.ts",
+      "things/-dash.get.ts",
+      "things/(group)/a.get.ts",
+      "things/[...rest].get.ts",
+      "things/[...].ts",
+      "things/1.get.ts",
+      "things/a-b.get.ts",
+      "things/a_b.get.ts",
+      "things/aB.get.ts",
+      "things/ab.get.ts",
+      "things/a.b.get.ts",
+      "Things.get.ts"
+    ],
+    "sorted": [
+      "things.get.ts",
+      "Things.get.ts",
+      "things/_hidden.get.ts",
+      "things/-dash.get.ts",
+      "things/(group)/a.get.ts",
+      "things/[...].ts",
+      "things/[...rest].get.ts",
+      "things/[id].get.ts",
+      "things/[id]/sub.get.ts",
+      "things/1.get.ts",
+      "things/a_b.get.ts",
+      "things/a-b.get.ts",
+      "things/a.b.get.ts",
+      "things/ab.get.ts",
+      "things/aB.get.ts",
+      "things/index.get.ts",
+      "things/special.get.ts",
+      "things/Special.get.ts"
+    ]
+  },
+  "sets": [
+    {
+      "name": "index beside a named catch-all",
+      "api": [
+        "files/index.get.ts",
+        "files/[...path].get.ts"
+      ],
+      "routes": [],
+      "handlers": [
+        {
+          "route": "/api/files/**:path",
+          "method": "get",
+          "file": "api/files/[...path].get.ts"
+        },
+        {
+          "route": "/api/files",
+          "method": "get",
+          "file": "api/files/index.get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/files",
+          "status": 200,
+          "file": "api/files/index.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/files/",
+          "status": 200,
+          "file": "api/files/index.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/files/a",
+          "status": 200,
+          "file": "api/files/[...path].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/files/a/b",
+          "status": 200,
+          "file": "api/files/[...path].get.ts"
+        },
+        {
+          "method": "POST",
+          "path": "/api/files",
+          "status": 405
+        },
+        {
+          "method": "POST",
+          "path": "/api/files/a",
+          "status": 405
+        }
+      ]
+    },
+    {
+      "name": "root catch-all beside the root index",
+      "api": [],
+      "routes": [
+        "[...].ts",
+        "index.get.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/**",
+          "method": null,
+          "file": "routes/[...].ts"
+        },
+        {
+          "route": "/",
+          "method": "get",
+          "file": "routes/index.get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/",
+          "status": 200,
+          "file": "routes/index.get.ts"
+        },
+        {
+          "method": "POST",
+          "path": "/",
+          "status": 200,
+          "file": "routes/[...].ts"
+        },
+        {
+          "method": "GET",
+          "path": "/x",
+          "status": 200,
+          "file": "routes/[...].ts"
+        },
+        {
+          "method": "GET",
+          "path": "/x/y",
+          "status": 200,
+          "file": "routes/[...].ts"
+        }
+      ]
+    },
+    {
+      "name": "catch-all only",
+      "api": [],
+      "routes": [
+        "files/[...path].get.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/files/**:path",
+          "method": "get",
+          "file": "routes/files/[...path].get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/files",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/files/",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/files/a",
+          "status": 200,
+          "file": "routes/files/[...path].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/files/a/b",
+          "status": 200,
+          "file": "routes/files/[...path].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/other",
+          "status": 404
+        }
+      ]
+    },
+    {
+      "name": "named root catch-all",
+      "api": [],
+      "routes": [
+        "[...slug].ts"
+      ],
+      "handlers": [
+        {
+          "route": "/**:slug",
+          "method": null,
+          "file": "routes/[...slug].ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/",
+          "status": 200,
+          "file": "routes/[...slug].ts"
+        },
+        {
+          "method": "GET",
+          "path": "/a",
+          "status": 200,
+          "file": "routes/[...slug].ts"
+        },
+        {
+          "method": "DELETE",
+          "path": "/a/b/c",
+          "status": 200,
+          "file": "routes/[...slug].ts"
+        }
+      ]
+    },
+    {
+      "name": "no backtracking",
+      "api": [],
+      "routes": [
+        "a/b/c.get.ts",
+        "a/[x]/d.get.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/a/:x/d",
+          "method": "get",
+          "file": "routes/a/[x]/d.get.ts"
+        },
+        {
+          "route": "/a/b/c",
+          "method": "get",
+          "file": "routes/a/b/c.get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/a/b/c",
+          "status": 200,
+          "file": "routes/a/b/c.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/a/b/d",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/a/z/d",
+          "status": 200,
+          "file": "routes/a/[x]/d.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/a/b",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/a/z/c",
+          "status": 404
+        }
+      ]
+    },
+    {
+      "name": "literal siblings of a parameter",
+      "api": [
+        "things/[id].get.ts",
+        "things/special.get.ts",
+        "things/[id]/sub.get.ts",
+        "things/index.get.ts",
+        "things/index.post.ts"
+      ],
+      "routes": [],
+      "handlers": [
+        {
+          "route": "/api/things/:id",
+          "method": "get",
+          "file": "api/things/[id].get.ts"
+        },
+        {
+          "route": "/api/things/:id/sub",
+          "method": "get",
+          "file": "api/things/[id]/sub.get.ts"
+        },
+        {
+          "route": "/api/things",
+          "method": "get",
+          "file": "api/things/index.get.ts"
+        },
+        {
+          "route": "/api/things",
+          "method": "post",
+          "file": "api/things/index.post.ts"
+        },
+        {
+          "route": "/api/things/special",
+          "method": "get",
+          "file": "api/things/special.get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/things/special",
+          "status": 200,
+          "file": "api/things/special.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/things/x",
+          "status": 200,
+          "file": "api/things/[id].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/things/x/sub",
+          "status": 200,
+          "file": "api/things/[id]/sub.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/things/special/sub",
+          "status": 404
+        },
+        {
+          "method": "POST",
+          "path": "/api/things/x",
+          "status": 405
+        },
+        {
+          "method": "GET",
+          "path": "/api/things",
+          "status": 200,
+          "file": "api/things/index.get.ts"
+        },
+        {
+          "method": "POST",
+          "path": "/api/things/",
+          "status": 200,
+          "file": "api/things/index.post.ts"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/things",
+          "status": 405
+        },
+        {
+          "method": "GET",
+          "path": "/api/things/x?y=1",
+          "status": 200,
+          "file": "api/things/[id].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/things/x/",
+          "status": 200,
+          "file": "api/things/[id].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/things//sub",
+          "status": 200,
+          "file": "api/things/[id]/sub.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/things/x/sub/more",
+          "status": 404
+        }
+      ]
+    },
+    {
+      "name": "method fallback through matchAll",
+      "api": [],
+      "routes": [
+        "w/[id].get.ts",
+        "w/special.post.ts",
+        "w/[id]/sub.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/w/:id",
+          "method": "get",
+          "file": "routes/w/[id].get.ts"
+        },
+        {
+          "route": "/w/:id/sub",
+          "method": null,
+          "file": "routes/w/[id]/sub.ts"
+        },
+        {
+          "route": "/w/special",
+          "method": "post",
+          "file": "routes/w/special.post.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/w/special",
+          "status": 200,
+          "file": "routes/w/[id].get.ts"
+        },
+        {
+          "method": "POST",
+          "path": "/w/special",
+          "status": 200,
+          "file": "routes/w/special.post.ts"
+        },
+        {
+          "method": "DELETE",
+          "path": "/w/special",
+          "status": 405
+        },
+        {
+          "method": "POST",
+          "path": "/w/x",
+          "status": 405
+        },
+        {
+          "method": "PATCH",
+          "path": "/w/x/sub",
+          "status": 200,
+          "file": "routes/w/[id]/sub.ts"
+        }
+      ]
+    },
+    {
+      "name": "method fallback to unnamed and named catch-alls",
+      "api": [],
+      "routes": [
+        "m/[...].get.ts",
+        "m/special.post.ts",
+        "n/[...rest].get.ts",
+        "n/special.post.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/m/**",
+          "method": "get",
+          "file": "routes/m/[...].get.ts"
+        },
+        {
+          "route": "/m/special",
+          "method": "post",
+          "file": "routes/m/special.post.ts"
+        },
+        {
+          "route": "/n/**:rest",
+          "method": "get",
+          "file": "routes/n/[...rest].get.ts"
+        },
+        {
+          "route": "/n/special",
+          "method": "post",
+          "file": "routes/n/special.post.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/m/special",
+          "status": 200,
+          "file": "routes/m/[...].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/m/other",
+          "status": 200,
+          "file": "routes/m/[...].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/n/special",
+          "status": 405
+        },
+        {
+          "method": "GET",
+          "path": "/n/other",
+          "status": 200,
+          "file": "routes/n/[...rest].get.ts"
+        },
+        {
+          "method": "POST",
+          "path": "/n/special",
+          "status": 200,
+          "file": "routes/n/special.post.ts"
+        }
+      ]
+    },
+    {
+      "name": "placeholders chosen by depth",
+      "api": [],
+      "routes": [
+        "p/[a].get.ts",
+        "p/[b]/x.get.ts",
+        "p/[c]/y/z.get.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/p/:a",
+          "method": "get",
+          "file": "routes/p/[a].get.ts"
+        },
+        {
+          "route": "/p/:b/x",
+          "method": "get",
+          "file": "routes/p/[b]/x.get.ts"
+        },
+        {
+          "route": "/p/:c/y/z",
+          "method": "get",
+          "file": "routes/p/[c]/y/z.get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/p/1",
+          "status": 200,
+          "file": "routes/p/[a].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/p/1/x",
+          "status": 200,
+          "file": "routes/p/[b]/x.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/p/1/y/z",
+          "status": 200,
+          "file": "routes/p/[c]/y/z.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/p/1/y",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/p/1/q",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/p/1/x/z",
+          "status": 404
+        }
+      ]
+    },
+    {
+      "name": "depth recorded only on new nodes",
+      "api": [],
+      "routes": [
+        "q/[id]/a.get.ts",
+        "q/[id]/b/c.get.ts",
+        "q/[slug].get.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/q/:id/a",
+          "method": "get",
+          "file": "routes/q/[id]/a.get.ts"
+        },
+        {
+          "route": "/q/:id/b/c",
+          "method": "get",
+          "file": "routes/q/[id]/b/c.get.ts"
+        },
+        {
+          "route": "/q/:slug",
+          "method": "get",
+          "file": "routes/q/[slug].get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/q/1",
+          "status": 200,
+          "file": "routes/q/[slug].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/q/1/a",
+          "status": 200,
+          "file": "routes/q/[id]/a.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/q/1/b/c",
+          "status": 404
+        }
+      ]
+    },
+    {
+      "name": "groups, index files, duplicates and the api directory",
+      "api": [
+        "x.get.ts",
+        "nested/index.ts"
+      ],
+      "routes": [
+        "(admin)/users.get.ts",
+        "foo.get.ts",
+        "foo/index.get.ts",
+        "api/x.get.ts",
+        "all.ts",
+        "Users2.get.ts",
+        "e.get.dev.ts",
+        "e.post.prod.ts",
+        "v1/index.ts"
+      ],
+      "handlers": [
+        {
+          "route": "/api/nested",
+          "method": null,
+          "file": "api/nested/index.ts"
+        },
+        {
+          "route": "/api/x",
+          "method": "get",
+          "file": "api/x.get.ts"
+        },
+        {
+          "route": "/users",
+          "method": "get",
+          "file": "routes/(admin)/users.get.ts"
+        },
+        {
+          "route": "/all",
+          "method": null,
+          "file": "routes/all.ts"
+        },
+        {
+          "route": "/e",
+          "method": "post",
+          "file": "routes/e.post.prod.ts"
+        },
+        {
+          "route": "/foo",
+          "method": "get",
+          "file": "routes/foo.get.ts"
+        },
+        {
+          "route": "/Users2",
+          "method": "get",
+          "file": "routes/Users2.get.ts"
+        },
+        {
+          "route": "/v1",
+          "method": null,
+          "file": "routes/v1/index.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/users",
+          "status": 200,
+          "file": "routes/(admin)/users.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/foo",
+          "status": 200,
+          "file": "routes/foo.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/x",
+          "status": 200,
+          "file": "api/x.get.ts"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/nested",
+          "status": 200,
+          "file": "api/nested/index.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/all",
+          "status": 200,
+          "file": "routes/all.ts"
+        },
+        {
+          "method": "PATCH",
+          "path": "/all",
+          "status": 200,
+          "file": "routes/all.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/users2",
+          "status": 404
+        },
+        {
+          "method": "GET",
+          "path": "/e",
+          "status": 405
+        },
+        {
+          "method": "POST",
+          "path": "/e",
+          "status": 200,
+          "file": "routes/e.post.prod.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/v1",
+          "status": 200,
+          "file": "routes/v1/index.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/",
+          "status": 200,
+          "file": "routes/v1/index.ts"
+        }
+      ]
+    },
+    {
+      "name": "two-parameter routes beside literals",
+      "api": [
+        "garden/[kind]/[id].get.ts",
+        "garden/beds/[id].get.ts",
+        "garden/beds/[id]/seeds.get.ts",
+        "garden/[kind]/list.get.ts"
+      ],
+      "routes": [],
+      "handlers": [
+        {
+          "route": "/api/garden/:kind/:id",
+          "method": "get",
+          "file": "api/garden/[kind]/[id].get.ts"
+        },
+        {
+          "route": "/api/garden/:kind/list",
+          "method": "get",
+          "file": "api/garden/[kind]/list.get.ts"
+        },
+        {
+          "route": "/api/garden/beds/:id",
+          "method": "get",
+          "file": "api/garden/beds/[id].get.ts"
+        },
+        {
+          "route": "/api/garden/beds/:id/seeds",
+          "method": "get",
+          "file": "api/garden/beds/[id]/seeds.get.ts"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/garden/beds/1",
+          "status": 200,
+          "file": "api/garden/beds/[id].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/garden/beds/list",
+          "status": 200,
+          "file": "api/garden/beds/[id].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/garden/plot/1",
+          "status": 200,
+          "file": "api/garden/[kind]/[id].get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/garden/beds/1/seeds",
+          "status": 200,
+          "file": "api/garden/beds/[id]/seeds.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/garden/plot/list",
+          "status": 200,
+          "file": "api/garden/[kind]/list.get.ts"
+        },
+        {
+          "method": "GET",
+          "path": "/api/garden/plot/1/seeds",
+          "status": 404
+        }
+      ]
+    }
+  ]
+}

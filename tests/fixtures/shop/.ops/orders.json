@@ -1,0 +1,4 @@
+{
+  "runtime": { "appId": "orders" },
+  "access": { "callers": ["gateway", "reports"] }
+}

@@ -1,0 +1,13 @@
+[services]
+id = { file = "service.ts", key = "SERVICE_NAME" }
+
+[[clients]]
+function = "callService"
+service = 0
+path = 1
+options = 2
+
+[[allow_lists]]
+files = [".ops/*.json"]
+app = "runtime.appId"
+callers = "access.callers"

@@ -1,0 +1,396 @@
+//! Go rules: an operation table of composite literals of the struct type the conventions name,
+//! the functions that use its operations, and command maps keyed by operation name.
+
+use super::config::is_below;
+use super::{Cite, Graph, Node, SourceFile, parse_template, render};
+use crate::conventions::GoOperations;
+use std::collections::{BTreeMap, HashMap};
+use tree_sitter::{Node as TsNode, Tree};
+
+struct GoFile<'a> {
+    f: &'a SourceFile,
+    tree: &'a Tree,
+    package: String,
+}
+
+fn kids<'t>(n: TsNode<'t>) -> Vec<TsNode<'t>> {
+    let mut c = n.walk();
+    n.named_children(&mut c).collect()
+}
+
+fn all_of<'t>(n: TsNode<'t>, kind: &str, out: &mut Vec<TsNode<'t>>) {
+    super::all_of(n, &[kind], out);
+}
+
+fn dir(p: &str) -> &str {
+    p.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// Package-level constants and variables of one directory, by name.
+type Scope<'a> = HashMap<String, (usize, TsNode<'a>)>;
+
+/// The string a constant expression evaluates to: literals, `+` and names of the package.
+fn eval(files: &[GoFile], scope: &Scope, fi: usize, n: TsNode, depth: usize) -> Option<String> {
+    if depth > 20 {
+        return None;
+    }
+    let src = &files[fi].f.text;
+    let t = &src[n.byte_range()];
+    match n.kind() {
+        "interpreted_string_literal" => {
+            let inner = &t[1..t.len() - 1];
+            Some(inner.replace("\\\"", "\"").replace("\\\\", "\\"))
+        }
+        "raw_string_literal" => Some(t[1..t.len() - 1].to_string()),
+        "binary_expression" => {
+            let (l, r) = (
+                n.child_by_field_name("left")?,
+                n.child_by_field_name("right")?,
+            );
+            Some(eval(files, scope, fi, l, depth + 1)? + &eval(files, scope, fi, r, depth + 1)?)
+        }
+        "parenthesized_expression" | "literal_element" => {
+            eval(files, scope, fi, kids(n).into_iter().next()?, depth + 1)
+        }
+        "identifier" => {
+            let (f2, v) = scope.get(t)?;
+            eval(files, scope, *f2, *v, depth + 1)
+        }
+        "selector_expression" => {
+            let (o, f) = (
+                n.child_by_field_name("operand")?,
+                n.child_by_field_name("field")?,
+            );
+            if &src[o.byte_range()] != "http" {
+                return None;
+            }
+            let m = src[f.byte_range()].strip_prefix("Method")?;
+            Some(m.to_ascii_uppercase())
+        }
+        _ => None,
+    }
+}
+
+/// Key and value of a keyed element, unwrapping `literal_element`.
+fn keyed<'t>(e: TsNode<'t>) -> Option<(TsNode<'t>, TsNode<'t>)> {
+    let k = kids(e);
+    let unwrap = |x: TsNode<'t>| {
+        if x.kind() == "literal_element" {
+            kids(x).into_iter().next().unwrap_or(x)
+        } else {
+            x
+        }
+    };
+    Some((unwrap(*k.first()?), unwrap(*k.get(1)?)))
+}
+
+fn cite(f: &SourceFile, n: TsNode) -> Cite {
+    Cite {
+        file: f.path.clone(),
+        start: n.start_position().row + 1,
+        end: n.end_position().row + 1,
+    }
+}
+
+/// Rules `go.operation`, `go.operation-use` and, when the conventions ask for it,
+/// `go.command-map`. `threads` bounds parallel parsing.
+pub fn extract(g: &mut Graph, files: &[&SourceFile], conv: &GoOperations, threads: usize) {
+    let modules: Vec<(&str, String)> = files
+        .iter()
+        .filter(|f| f.path.ends_with("go.mod"))
+        .filter_map(|f| {
+            let m = f.text.lines().find_map(|l| l.strip_prefix("module "))?;
+            Some((dir(&f.path), m.trim().to_string()))
+        })
+        .collect();
+    let todo: Vec<&SourceFile> = files
+        .iter()
+        .copied()
+        .filter(|f| f.path.ends_with(".go") && !super::is_test(&f.path))
+        .collect();
+    super::parse(&todo, &tree_sitter_go::LANGUAGE.into(), threads);
+    let gofiles: Vec<GoFile> = todo
+        .into_iter()
+        .filter_map(|f| {
+            let tree = f.tree()?;
+            let package = kids(tree.root_node())
+                .into_iter()
+                .find(|n| n.kind() == "package_clause")
+                .and_then(|p| p.named_child(0))
+                .map(|n| f.text[n.byte_range()].to_string())
+                .unwrap_or_default();
+            Some(GoFile { f, tree, package })
+        })
+        .collect();
+    if gofiles.is_empty() {
+        return;
+    }
+    let module_of = |p: &str| {
+        modules
+            .iter()
+            .filter(|(d, _)| d.is_empty() || is_below(p, d))
+            .max_by_key(|(d, _)| d.len())
+            .map(|(_, m)| m.clone())
+    };
+    // Package scopes by directory.
+    let mut scopes: BTreeMap<&str, Scope> = BTreeMap::new();
+    for (fi, gf) in gofiles.iter().enumerate() {
+        let scope = scopes.entry(dir(&gf.f.path)).or_default();
+        for decl in kids(gf.tree.root_node()) {
+            if !matches!(decl.kind(), "const_declaration" | "var_declaration") {
+                continue;
+            }
+            let mut specs = Vec::new();
+            all_of(decl, "const_spec", &mut specs);
+            all_of(decl, "var_spec", &mut specs);
+            for s in specs {
+                let names: Vec<TsNode> = kids(s)
+                    .into_iter()
+                    .filter(|k| k.kind() == "identifier")
+                    .collect();
+                let values = s.child_by_field_name("value").map(kids).unwrap_or_default();
+                for (n, v) in names.iter().zip(values) {
+                    scope.insert(gf.f.text[n.byte_range()].to_string(), (fi, v));
+                }
+            }
+        }
+    }
+
+    // Operations: name -> (node id, var name, package, dir).
+    let mut ops: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut vars: HashMap<(String, String), usize> = HashMap::new();
+    for (fi, gf) in gofiles.iter().enumerate() {
+        let scope = &scopes[dir(&gf.f.path)];
+        let mut lits = Vec::new();
+        all_of(gf.tree.root_node(), "composite_literal", &mut lits);
+        for c in lits {
+            let Some(ty) = c.child_by_field_name("type") else {
+                continue;
+            };
+            let ty = &gf.f.text[ty.byte_range()];
+            if ty != conv.type_name
+                && !ty
+                    .strip_suffix(conv.type_name.as_str())
+                    .is_some_and(|r| r.ends_with('.'))
+            {
+                continue;
+            }
+            let Some(body) = c.child_by_field_name("body") else {
+                continue;
+            };
+            let mut fields: HashMap<&str, TsNode> = HashMap::new();
+            for e in kids(body) {
+                if e.kind() == "keyed_element"
+                    && let Some((k, v)) = keyed(e)
+                {
+                    fields.insert(&gf.f.text[k.byte_range()], v);
+                }
+            }
+            let get = |k: &str| fields.get(k).and_then(|v| eval(&gofiles, scope, fi, *v, 0));
+            let (Some(name), Some(method), Some(path)) =
+                (get(&conv.name), get(&conv.method), get(&conv.path))
+            else {
+                g.unresolved(
+                    "go.operation",
+                    cite(gf.f, c),
+                    format!(
+                        "the operation's {}, {} or {} is not a constant string",
+                        conv.name, conv.method, conv.path
+                    ),
+                    String::new(),
+                );
+                continue;
+            };
+            let scopes_text = conv
+                .scopes
+                .as_deref()
+                .and_then(|k| fields.get(k))
+                .map(|v| {
+                    let mut lits = Vec::new();
+                    all_of(*v, "identifier", &mut lits);
+                    all_of(*v, "interpreted_string_literal", &mut lits);
+                    lits.iter()
+                        .filter_map(|x| eval(&gofiles, scope, fi, *x, 0))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            let var = c
+                .parent()
+                .and_then(|p| {
+                    if p.kind() == "expression_list" {
+                        p.parent()
+                    } else {
+                        Some(p)
+                    }
+                })
+                .filter(|p| p.kind() == "var_spec")
+                .and_then(|s| kids(s).into_iter().find(|k| k.kind() == "identifier"))
+                .map(|n| gf.f.text[n.byte_range()].to_string());
+            let id = g.node(Node {
+                kind: "operation".into(),
+                // Same-named operations of different packages stay apart.
+                key: format!("operation:go:{}:{name}", dir(&gf.f.path)),
+                service: module_of(&gf.f.path),
+                method: Some(method.to_ascii_uppercase()),
+                path: Some(render(&parse_template(&path))),
+                name: Some(name.clone()),
+                blob: None,
+                cite: cite(gf.f, c),
+                rule: "go.operation".into(),
+                detail: format!(
+                    "{path}; scopes {scopes_text}{}",
+                    var.as_ref()
+                        .map(|v| format!("; var {v}"))
+                        .unwrap_or_default()
+                ),
+            });
+            ops.entry(name).or_default().push(id);
+            if let Some(v) = var {
+                vars.insert((gf.package.clone(), v), id);
+            }
+        }
+    }
+
+    // Uses inside function bodies: `pkg.OpX` from other packages, `OpX` within the package.
+    for gf in &gofiles {
+        let mut bodies = Vec::new();
+        all_of(gf.tree.root_node(), "function_declaration", &mut bodies);
+        all_of(gf.tree.root_node(), "method_declaration", &mut bodies);
+        let mut seen = std::collections::BTreeSet::new();
+        for b in bodies {
+            let fname = b
+                .child_by_field_name("name")
+                .map(|n| gf.f.text[n.byte_range()].to_string())
+                .unwrap_or_default();
+            let Some(body) = b.child_by_field_name("body") else {
+                continue;
+            };
+            let mut refs = Vec::new();
+            all_of(body, "selector_expression", &mut refs);
+            all_of(body, "identifier", &mut refs);
+            for r in refs {
+                let key = if r.kind() == "selector_expression" {
+                    let (Some(o), Some(f)) = (
+                        r.child_by_field_name("operand"),
+                        r.child_by_field_name("field"),
+                    ) else {
+                        continue;
+                    };
+                    (
+                        gf.f.text[o.byte_range()].to_string(),
+                        gf.f.text[f.byte_range()].to_string(),
+                    )
+                } else {
+                    if r.parent()
+                        .is_some_and(|p| p.kind() == "selector_expression")
+                    {
+                        continue;
+                    }
+                    (gf.package.clone(), gf.f.text[r.byte_range()].to_string())
+                };
+                let Some(&op) = vars.get(&key) else { continue };
+                let line = r.start_position().row + 1;
+                if !seen.insert((line, op)) {
+                    continue;
+                }
+                let src = g.node(Node {
+                    kind: "module".into(),
+                    key: format!("module:{}", gf.f.path),
+                    service: module_of(&gf.f.path),
+                    method: None,
+                    path: None,
+                    name: None,
+                    blob: None,
+                    cite: Cite {
+                        file: gf.f.path.clone(),
+                        start: 1,
+                        end: super::line_count(&gf.f.text),
+                    },
+                    rule: "module".into(),
+                    detail: String::new(),
+                });
+                g.edge(
+                    "uses",
+                    src,
+                    op,
+                    "go.operation-use",
+                    Cite {
+                        file: gf.f.path.clone(),
+                        start: line,
+                        end: line,
+                    },
+                    format!("in {fname}"),
+                );
+            }
+        }
+    }
+
+    // Command maps: `map[string]string` literals whose keys are mostly operation names.
+    if !conv.command_maps {
+        return;
+    }
+    for (fi, gf) in gofiles.iter().enumerate() {
+        let scope = &scopes[dir(&gf.f.path)];
+        let mut lits = Vec::new();
+        all_of(gf.tree.root_node(), "composite_literal", &mut lits);
+        for c in lits {
+            let Some(ty) = c.child_by_field_name("type") else {
+                continue;
+            };
+            if gf.f.text[ty.byte_range()]
+                .split_whitespace()
+                .collect::<String>()
+                != "map[string]string"
+            {
+                continue;
+            }
+            let Some(body) = c.child_by_field_name("body") else {
+                continue;
+            };
+            let pairs: Vec<(String, String, TsNode)> = kids(body)
+                .into_iter()
+                .filter(|e| e.kind() == "keyed_element")
+                .filter_map(|e| {
+                    let (k, v) = keyed(e)?;
+                    Some((
+                        eval(&gofiles, scope, fi, k, 0)?,
+                        eval(&gofiles, scope, fi, v, 0)?,
+                        e,
+                    ))
+                })
+                .collect();
+            let known = pairs.iter().filter(|(k, _, _)| ops.contains_key(k)).count();
+            if pairs.len() < 3 || known * 5 < pairs.len() * 4 {
+                continue;
+            }
+            for (k, v, e) in pairs {
+                let ec = cite(gf.f, e);
+                let op = match ops.get(&k).map(Vec::as_slice) {
+                    Some([op]) => *op,
+                    found => {
+                        let why = match found {
+                            Some(many) => format!("{} operations are named {k:?}", many.len()),
+                            None => format!("no operation is named {k:?}"),
+                        };
+                        g.unresolved("go.command-map", ec, why, v);
+                        continue;
+                    }
+                };
+                let cmd = g.node(Node {
+                    kind: "command".into(),
+                    key: format!("command:{v}"),
+                    service: module_of(&gf.f.path),
+                    method: None,
+                    path: None,
+                    name: Some(v.clone()),
+                    blob: None,
+                    cite: ec.clone(),
+                    rule: "go.command-map".into(),
+                    detail: String::new(),
+                });
+                g.edge("runs", cmd, op, "go.command-map", ec, String::new());
+            }
+        }
+    }
+}
