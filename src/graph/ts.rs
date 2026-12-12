@@ -427,6 +427,9 @@ pub struct Ctx<'m> {
     /// The auto-import modules declaring each exported top-level name, once for each
     /// declaration, by package dir and name.
     auto: HashMap<(String, String), Vec<usize>>,
+    /// The exported top-level declarations of each auto-import module the rules read, by module
+    /// and name (see `auto_decl`).
+    auto_decls: RefCell<HashMap<usize, HashMap<String, Decl<'m>>>>,
     /// Calls by callee identifier.
     calls_by_name: HashMap<String, Vec<CallRef>>,
     /// Route node by route file path.
@@ -624,6 +627,7 @@ impl<'m> Ctx<'m> {
             assigned: Vec::new(),
             decls: RefCell::new(HashMap::new()),
             auto: HashMap::new(),
+            auto_decls: RefCell::new(HashMap::new()),
             calls_by_name: HashMap::new(),
             route_of: HashMap::new(),
             routes: BTreeMap::new(),
@@ -744,15 +748,27 @@ impl<'m> Ctx<'m> {
         unreachable!("a module's trees hold the same calls at the same byte ranges")
     }
 
-    /// The declaration module `m`, an auto-import module, exports as `name`.
+    /// The declaration module `m`, an auto-import module, exports as `name`: the first of its
+    /// exported top-level declarations of the name, read once for the module.
     fn auto_decl(&self, m: usize, name: &str) -> Option<Decl<'m>> {
-        let module = &self.mods[m];
-        kids(module.tree().root_node())
-            .into_iter()
-            .filter(|st| st.kind() == "export_statement")
-            .filter_map(|st| st.field(F::Declaration))
-            .flat_map(|d| declared(module, &self.assigned[m], d))
-            .find_map(|(n, decl)| (n == name).then_some(decl))
+        let mut read = self.auto_decls.borrow_mut();
+        let decls = read.entry(m).or_insert_with(|| {
+            let module = &self.mods[m];
+            let mut decls = HashMap::new();
+            for st in kids(module.tree().root_node()) {
+                if st.kind() != "export_statement" {
+                    continue;
+                }
+                let Some(d) = st.field(F::Declaration) else {
+                    continue;
+                };
+                for (n, decl) in declared(module, &self.assigned[m], d) {
+                    decls.entry(n).or_insert(decl);
+                }
+            }
+            decls
+        });
+        decls.get(name).cloned()
     }
 
     /// The function node of `p`: found below the smallest node spanning its byte range, else by
