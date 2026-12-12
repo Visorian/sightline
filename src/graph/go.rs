@@ -108,18 +108,18 @@ pub fn extract(g: &mut Graph, files: &[&SourceFile], conv: &GoOperations, thread
         .copied()
         .filter(|f| f.path.ends_with(".go") && !super::is_test(&f.path))
         .collect();
-    super::parse(&todo, &tree_sitter_go::LANGUAGE.into(), threads);
+    let trees = super::parse(&todo, &tree_sitter_go::LANGUAGE.into(), threads);
     let gofiles: Vec<GoFile> = todo
         .into_iter()
-        .filter_map(|f| {
-            let tree = f.tree()?;
+        .zip(&trees)
+        .map(|(f, tree)| {
             let package = kids(tree.root_node())
                 .into_iter()
                 .find(|n| n.kind() == "package_clause")
                 .and_then(|p| p.named_child(0))
                 .map(|n| f.text[n.byte_range()].to_string())
                 .unwrap_or_default();
-            Some(GoFile { f, tree, package })
+            GoFile { f, tree, package }
         })
         .collect();
     if gofiles.is_empty() {

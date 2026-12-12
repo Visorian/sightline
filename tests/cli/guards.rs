@@ -171,6 +171,28 @@ fn guards_cover_the_routes_of_middleware_services_and_of_modules_making_the_call
 }
 
 #[test]
+fn an_option_guard_reads_the_options_of_a_curried_call_not_the_call_it_returns() {
+    // The options call and the call of what it returns start at the same byte: the graph must
+    // read the call it indexed when it parses the route file again.
+    let tmp = TempDir::new("guards-curried");
+    let repo = tmp.path("harbor");
+    init(&repo, &format!("{CONVENTIONS}{GUARDS}"));
+    service(&repo, "plaza");
+    let route = "services/plaza/routes/curried.post.ts";
+    write(
+        &repo,
+        route,
+        "export default defineRoute({\n  teamScope: 'member',\n})(async () => ({ ok: true }))\n",
+    );
+    commit_all(&repo, "curried");
+    let g = graph(&repo, &[]);
+    assert_eq!(
+        guard_edges(&g),
+        [format!("guard:team-gate -> route:{route} at {route}:[1,3]")]
+    );
+}
+
+#[test]
 fn middleware_covers_only_the_routes_of_its_own_package() {
     let tmp = TempDir::new("guards-package");
     let repo = tmp.path("twins");

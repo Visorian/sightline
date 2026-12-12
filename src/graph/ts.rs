@@ -34,8 +34,8 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
-use std::sync::LazyLock;
-use tree_sitter::{Node as TsNode, Tree};
+use std::sync::{LazyLock, OnceLock};
+use tree_sitter::{Node as TsNode, Parser, Tree};
 
 mod callers;
 
@@ -155,10 +155,60 @@ impl<'t> Field<'t> for TsNode<'t> {
 
 pub struct Module<'a> {
     pub path: String,
-    /// The file's blob id, text and tree, borrowed from the files the graph reads.
+    /// The file's blob id and text, borrowed from the files the graph reads.
     pub blob: &'a str,
     pub src: &'a str,
-    pub tree: &'a Tree,
+    /// Whether the TSX grammar parses it, else the TypeScript grammar.
+    tsx: bool,
+    /// Its syntax tree, parsed when a rule first reads it after [`Ctx::new`] indexed the
+    /// modules, and kept while the graph is built: the values the rules read borrow its nodes.
+    tree: OnceLock<Tree>,
+}
+
+impl<'a> Module<'a> {
+    fn new(f: &'a SourceFile, tsx: bool) -> Self {
+        Module {
+            path: f.path.clone(),
+            blob: &f.blob,
+            src: &f.text,
+            tsx,
+            tree: OnceLock::new(),
+        }
+    }
+
+    /// Its syntax tree, parsed on first use.
+    fn tree(&self) -> &Tree {
+        self.tree.get_or_init(|| Parsers::default().parse(self))
+    }
+}
+
+/// A parser for each grammar, made when a module first needs it.
+#[derive(Default)]
+struct Parsers {
+    ts: Option<Parser>,
+    tsx: Option<Parser>,
+}
+
+impl Parsers {
+    /// A new syntax tree of `module`.
+    fn parse(&mut self, module: &Module) -> Tree {
+        let (parser, lang) = if module.tsx {
+            (&mut self.tsx, tree_sitter_typescript::LANGUAGE_TSX)
+        } else {
+            (&mut self.ts, tree_sitter_typescript::LANGUAGE_TYPESCRIPT)
+        };
+        let parser = parser.get_or_insert_with(|| super::parser(&lang.into()));
+        super::parse_with(parser, module.src)
+    }
+}
+
+/// A call of a module, by its byte range, which finds its node again in any tree of the
+/// module (see [`Ctx::call_at`]).
+#[derive(Clone, Copy)]
+struct CallRef {
+    m: usize,
+    start: usize,
+    end: usize,
 }
 
 /// A node of a module.
@@ -374,10 +424,11 @@ pub struct Ctx<'m> {
     assigned: Vec<HashSet<&'m str>>,
     /// What each scope read so far declares, by module and scope node (see `scope_decls`).
     decls: RefCell<HashMap<(usize, usize), Rc<Decls<'m>>>>,
-    /// Exported top-level declarations of auto-import directories, by package dir and name.
-    auto: HashMap<(String, String), Vec<(usize, Decl<'m>)>>,
+    /// The auto-import modules declaring each exported top-level name, once for each
+    /// declaration, by package dir and name.
+    auto: HashMap<(String, String), Vec<usize>>,
     /// Calls by callee identifier.
-    calls_by_name: HashMap<String, Vec<At<'m>>>,
+    calls_by_name: HashMap<String, Vec<CallRef>>,
     /// Route node by route file path.
     route_of: HashMap<String, usize>,
     /// Route nodes by service.
@@ -390,9 +441,15 @@ pub struct Ctx<'m> {
     callers: RefCell<HashMap<ParamRef, Rc<Vec<At<'m>>>>>,
     /// Invocation sites, read once (see `sites`).
     sites: OnceCell<Vec<Site<'m>>>,
+    /// Whether each module holds a template that may build a request URL (see `builds_url`),
+    /// in module order.
+    builds_url: Vec<bool>,
+    /// What each module's statements and references import, in module order, until
+    /// `read_imports` resolves them.
+    pending: Vec<Vec<Pending>>,
     /// What each module imports, in module order (see `read_imports`).
     imports: Vec<Vec<Import>>,
-    /// What each module exports by name, in module order (see `read_imports`).
+    /// What each module exports by name, in module order (see `index`).
     exports: Vec<Exports>,
     /// Calls in route modules by the declaration their callee resolves to, read once (see
     /// `calls_by_declaration`).
@@ -406,8 +463,10 @@ pub struct Ctx<'m> {
 /// package dir and name, each with the utils modules exporting the name that way.
 type AutoDeclared<'m> = HashMap<&'m str, HashMap<String, BTreeMap<Declared, BTreeSet<usize>>>>;
 
-pub fn parse_all<'a>(files: &[&'a SourceFile], threads: usize) -> Vec<Module<'a>> {
-    let todo: Vec<&SourceFile> = files
+/// The TypeScript and JavaScript modules of `files` the graph reads, in path order. Their trees
+/// are parsed when [`Ctx::new`] indexes them.
+pub fn modules<'a>(files: &[&'a SourceFile]) -> Vec<Module<'a>> {
+    let mut out: Vec<Module> = files
         .iter()
         .copied()
         .filter(|f| {
@@ -416,64 +475,37 @@ pub fn parse_all<'a>(files: &[&'a SourceFile], threads: usize) -> Vec<Module<'a>
                 && !p.ends_with(".d.ts")
                 && !is_test(p)
         })
-        .collect();
-    super::parse(
-        &todo,
-        &tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-        threads,
-    );
-    let mut out: Vec<Module> = todo
-        .into_iter()
-        .filter_map(|f| {
-            Some(Module {
-                path: f.path.clone(),
-                blob: &f.blob,
-                src: &f.text,
-                tree: f.tree()?,
-            })
-        })
+        .map(|f| Module::new(f, false))
         .collect();
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
 }
 
-/// Parses `files`, which `callers:` evidence reads beside the graph's modules (see
-/// [`super::evidence_parses`]): `.tsx` and `.jsx` with the TSX grammar, the others with the
-/// TypeScript grammar.
-pub fn parse_evidence(files: &[SourceFile], threads: usize) -> Vec<Module<'_>> {
-    let (tsx, ts): (Vec<&SourceFile>, Vec<&SourceFile>) = files
-        .iter()
-        .partition(|f| f.path.ends_with(".tsx") || f.path.ends_with(".jsx"));
-    super::parse(
-        &ts,
-        &tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-        threads,
-    );
-    super::parse(&tsx, &tree_sitter_typescript::LANGUAGE_TSX.into(), threads);
+/// The modules of `files`, which `callers:` evidence reads beside the graph's modules (see
+/// [`super::evidence_parses`]): `.tsx` and `.jsx` parsed with the TSX grammar, the others with
+/// the TypeScript grammar.
+pub fn evidence_modules(files: &[SourceFile]) -> Vec<Module<'_>> {
     files
         .iter()
-        .filter_map(|f| {
-            Some(Module {
-                path: f.path.clone(),
-                blob: &f.blob,
-                src: &f.text,
-                tree: f.tree()?,
-            })
-        })
+        .map(|f| Module::new(f, f.path.ends_with(".tsx") || f.path.ends_with(".jsx")))
         .collect()
 }
 
 /// What one module adds to the index: the identifiers its assignments target, its calls by
-/// callee key, and the declarations it exports as auto-imports, by package dir and name.
+/// callee key, and the names its exported declarations declare as auto-imports, by package dir.
 struct Indexed<'m> {
     assigned: HashSet<&'m str>,
-    calls: Vec<(String, At<'m>)>,
-    auto: Vec<((String, String), Decl<'m>)>,
+    calls: Vec<(String, CallRef)>,
+    auto: Vec<(String, String)>,
 }
 
-/// The index entries of module `m`, read in one walk of its tree.
-fn index_module<'m>(packages: &Packages, m: usize, module: &'m Module<'m>) -> Indexed<'m> {
-    let root = module.tree.root_node();
+/// The index entries of module `m`, read in one walk of its tree from `root`.
+fn index_module<'m>(
+    packages: &Packages,
+    m: usize,
+    module: &Module<'m>,
+    root: TsNode,
+) -> Indexed<'m> {
     let mut found = Vec::new();
     all_of(root, INDEXED, &mut found);
     let mut out = Indexed {
@@ -481,27 +513,29 @@ fn index_module<'m>(packages: &Packages, m: usize, module: &'m Module<'m>) -> In
         calls: Vec::new(),
         auto: Vec::new(),
     };
+    let src = module.src;
     for c in found {
         if c.kind() != "call_expression" {
             if let Some(l) = c.field(F::Left)
                 && l.kind() == "identifier"
             {
-                out.assigned.insert(&module.src[l.byte_range()]);
+                out.assigned.insert(&src[l.byte_range()]);
             }
             continue;
         }
         let Some(f) = callee(c) else { continue };
         let key = match f.kind() {
-            "identifier" => module.src[f.byte_range()].to_string(),
+            "identifier" => src[f.byte_range()].to_string(),
             "member_expression" if f.field(F::Object).is_some_and(|o| o.kind() == "this") => {
                 match f.field(F::Property) {
-                    Some(p) => format!("this.{}", &module.src[p.byte_range()]),
+                    Some(p) => format!("this.{}", &src[p.byte_range()]),
                     None => continue,
                 }
             }
             _ => continue,
         };
-        out.calls.push((key, At { m, n: c }));
+        let (start, end) = (c.start_byte(), c.end_byte());
+        out.calls.push((key, CallRef { m, start, end }));
     }
     let Some(pkg) = auto_package(packages, &module.path) else {
         return out;
@@ -513,11 +547,20 @@ fn index_module<'m>(packages: &Packages, m: usize, module: &'m Module<'m>) -> In
         let Some(d) = st.field(F::Declaration) else {
             continue;
         };
-        for (name, decl) in declared(module, &out.assigned, d) {
-            out.auto.push(((pkg.dir.clone(), name), decl));
+        for (name, _) in declared(module, &out.assigned, d) {
+            out.auto.push((pkg.dir.clone(), name));
         }
     }
     out
+}
+
+/// What one parse of a module gives: its index entries, its exports and its imports before
+/// they are resolved.
+struct Read<'m> {
+    ix: Indexed<'m>,
+    exports: Exports,
+    imports: Vec<Pending>,
+    builds_url: bool,
 }
 
 /// The package whose auto-imports the module at `path` declares: one with route roots, the
@@ -563,6 +606,8 @@ impl<'m> Ctx<'m> {
             reexport: HashMap::new(),
             callers: RefCell::new(HashMap::new()),
             sites: OnceCell::new(),
+            builds_url: Vec::new(),
+            pending: Vec::new(),
             imports: Vec::new(),
             exports: Vec::new(),
             by_declaration: OnceCell::new(),
@@ -585,32 +630,105 @@ impl<'m> Ctx<'m> {
         }
     }
 
-    /// Indexes the modules on up to `threads` threads; their entries are added in module
-    /// order.
+    /// Indexes the modules on up to `threads` threads, each from one parse whose tree is
+    /// dropped once read: their index entries, added in module order, what they export, and
+    /// what they import, which `read_imports` resolves once every module's exports are read.
+    /// The utils modules are parsed once before, since every module's references to
+    /// auto-imports depend on the names they declare.
     fn index(&mut self, threads: usize) {
-        let packages = self.packages;
-        let found = super::par_map(
-            self.mods,
+        let (mods, packages) = (self.mods, self.packages);
+        let utils: Vec<usize> = (0..mods.len())
+            .filter(|&m| auto_package(packages, &mods[m].path).is_some())
+            .collect();
+        let declared = super::par_map(
+            &utils,
             threads,
-            |m| m.src.len(),
-            || (),
-            |_, m, module| index_module(packages, m, module),
+            |&m| mods[m].src.len(),
+            Parsers::default,
+            |parsers, _, &m| {
+                let tree = parsers.parse(&mods[m]);
+                index_module(packages, m, &mods[m], tree.root_node()).auto
+            },
         );
-        for (m, ix) in found.into_iter().enumerate() {
-            self.assigned.push(ix.assigned);
-            for (key, at) in ix.calls {
-                self.calls_by_name.entry(key).or_default().push(at);
-            }
-            for (key, decl) in ix.auto {
-                self.auto.entry(key).or_default().push((m, decl));
+        for (&m, names) in utils.iter().zip(declared) {
+            for key in names {
+                self.auto.entry(key).or_default().push(m);
             }
         }
+        let mut auto: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
+        for ((dir, name), found) in &self.auto {
+            if let [m] = found.as_slice() {
+                auto.entry(dir.as_str())
+                    .or_default()
+                    .insert(name.as_str(), *m);
+            }
+        }
+        let scope = ImportScope {
+            mods,
+            by_path: &self.by_path,
+            packages,
+            auto: &auto,
+            tracked: &BTreeSet::new(),
+            exports: &[],
+        };
+        let read = super::par_map(
+            mods,
+            threads,
+            |m| m.src.len(),
+            Parsers::default,
+            |parsers, m, module| {
+                let tree = parsers.parse(module);
+                let root = tree.root_node();
+                let ix = index_module(packages, m, module, root);
+                let exports = scope.exports_of(m, root, &ix.assigned);
+                let imports = scope.pending_imports(m, root);
+                Read {
+                    ix,
+                    exports,
+                    imports,
+                    builds_url: builds_url(module.src, root),
+                }
+            },
+        );
+        for r in read {
+            self.assigned.push(r.ix.assigned);
+            for (key, call) in r.ix.calls {
+                self.calls_by_name.entry(key).or_default().push(call);
+            }
+            self.exports.push(r.exports);
+            self.pending.push(r.imports);
+            self.builds_url.push(r.builds_url);
+        }
+    }
+
+    /// The node of call `c` in its module's tree: the deepest call spanning its byte range.
+    fn call_at(&self, c: CallRef) -> At<'m> {
+        let root = self.mods[c.m].tree().root_node();
+        let mut cur = root.descendant_for_byte_range(c.start, c.end);
+        while let Some(n) = cur {
+            if n.kind() == "call_expression" && n.byte_range() == (c.start..c.end) {
+                return At { m: c.m, n };
+            }
+            cur = n.parent();
+        }
+        unreachable!("a module's trees hold the same calls at the same byte ranges")
+    }
+
+    /// The declaration module `m`, an auto-import module, exports as `name`.
+    fn auto_decl(&self, m: usize, name: &str) -> Option<Decl<'m>> {
+        let module = &self.mods[m];
+        kids(module.tree().root_node())
+            .into_iter()
+            .filter(|st| st.kind() == "export_statement")
+            .filter_map(|st| st.field(F::Declaration))
+            .flat_map(|d| declared(module, &self.assigned[m], d))
+            .find_map(|(n, decl)| (n == name).then_some(decl))
     }
 
     /// The function node of `p`: found below the smallest node spanning its byte range, else by
     /// walking the module's tree.
     fn func_node(&self, p: ParamRef) -> Option<TsNode<'m>> {
-        let root = self.mods[p.m].tree.root_node();
+        let root = self.mods[p.m].tree().root_node();
         let mut cur = root.descendant_for_byte_range(p.start, p.end);
         while let Some(n) = cur {
             if n.id() == p.func {
@@ -1070,9 +1188,10 @@ impl<'m> Ctx<'m> {
         }
         if let Some(pkg) = self.packages.of(&module.path)
             && let Some(found) = self.auto.get(&(pkg.dir.clone(), name.to_string()))
-            && let [(m, decl)] = found.as_slice()
+            && let [m] = found.as_slice()
+            && let Some(decl) = self.auto_decl(*m, name)
         {
-            return self.decl_val(*m, decl.clone(), &Rc::new(Env::default()), d);
+            return self.decl_val(*m, decl, &Rc::new(Env::default()), d);
         }
         // A name declared nowhere the rules read is a plain run-time value.
         Val::Seg
@@ -1101,7 +1220,7 @@ impl<'m> Ctx<'m> {
             return Val::Unknown;
         }
         let module = &self.mods[m];
-        let root = module.tree.root_node();
+        let root = module.tree().root_node();
         let env = Rc::new(Env::default());
         let mut c = root.walk();
         for st in root.named_children(&mut c) {
@@ -1206,45 +1325,28 @@ impl<'m> Ctx<'m> {
         None
     }
 
-    /// Reads what each module imports, on up to `threads` threads: its `import` and
-    /// `export ... from` statements that are not type-only, resolved as the evaluator resolves
-    /// them, and the auto-imports of its package it references. An import that names a file of
+    /// Resolves what each module imports, as `index` read it, on up to `threads` threads: its
+    /// `import` and `export ... from` statements that are not type-only, resolved as the
+    /// evaluator resolves them, and the auto-imports of its package it references. An import that names a file of
     /// the repository that is not tracked is recorded as an unresolved `module.import` site; one
     /// of a package outside the repository is not.
     pub fn read_imports(&mut self, g: &mut Graph, paths: &[String], threads: usize) {
         let tracked: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
-        let mut auto: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
-        for ((dir, name), found) in &self.auto {
-            if let [(m, _)] = found.as_slice() {
-                auto.entry(dir.as_str())
-                    .or_default()
-                    .insert(name.as_str(), *m);
-            }
-        }
-        let mut scope = ImportScope {
+        let scope = ImportScope {
             mods: self.mods,
             by_path: &self.by_path,
             packages: self.packages,
-            assigned: &self.assigned,
-            auto: &auto,
+            auto: &HashMap::new(),
             tracked: &tracked,
-            exports: &[],
+            exports: &self.exports,
         };
-        let size = |m: &Module| m.src.len();
-        let exports = super::par_map(
-            self.mods,
-            threads,
-            size,
-            || (),
-            |_, m, _| scope.exports_of(m),
-        );
-        scope.exports = &exports;
+        let pending = std::mem::take(&mut self.pending);
         let read = super::par_map(
-            self.mods,
+            &pending,
             threads,
-            |m| m.src.len(),
+            Vec::len,
             || (),
-            |_, m, _| scope.module_imports(m),
+            |_, m, pending| scope.module_imports(m, pending),
         );
         let mut imports = Vec::with_capacity(read.len());
         for (m, (list, missing)) in read.into_iter().enumerate() {
@@ -1263,7 +1365,6 @@ impl<'m> Ctx<'m> {
             imports.push(list);
         }
         self.imports = imports;
-        self.exports = exports;
     }
 
     /// Rule `module.import`: an `imports` link from each route file to each module it imports,
@@ -1407,7 +1508,7 @@ impl<'m> Ctx<'m> {
                 column: end.saturating_sub(1),
             };
             let mut cur = module
-                .tree
+                .tree()
                 .root_node()
                 .descendant_for_point_range(point, point);
             let mut names = Vec::new();
@@ -1480,7 +1581,7 @@ impl<'m> Ctx<'m> {
                 let cite = match self.by_path.get(p.as_str()) {
                     Some(&m) => {
                         let module = &self.mods[m];
-                        let root = module.tree.root_node();
+                        let root = module.tree().root_node();
                         kids(root)
                             .into_iter()
                             .find(|s| {
@@ -1531,7 +1632,7 @@ impl<'m> Ctx<'m> {
                 continue;
             };
             let module = &self.mods[m];
-            for st in kids(module.tree.root_node()) {
+            for st in kids(module.tree().root_node()) {
                 if st.kind() != "export_statement" {
                     continue;
                 }
@@ -1582,12 +1683,22 @@ impl<'m> Ctx<'m> {
         from: Option<&Declared>,
         key: Option<&str>,
     ) -> Vec<(usize, Cite)> {
-        let calls = match from {
-            None => self.calls_by_name.get(function),
-            Some(target) => self.calls_by_declaration().get(target),
+        let calls: Vec<At<'m>> = match from {
+            None => self
+                .calls_by_name
+                .get(function)
+                .into_iter()
+                .flatten()
+                .map(|&c| self.call_at(c))
+                .collect(),
+            Some(target) => self
+                .calls_by_declaration()
+                .get(target)
+                .cloned()
+                .unwrap_or_default(),
         };
         let mut first: HashMap<usize, At<'m>> = HashMap::new();
-        for &at in calls.into_iter().flatten() {
+        for at in calls {
             if key.is_some_and(|k| !self.passes_key(at, k)) {
                 continue;
             }
@@ -1672,7 +1783,8 @@ impl<'m> Ctx<'m> {
                 if name.starts_with("this.") {
                     continue;
                 }
-                for &at in calls.iter().filter(|at| mods.contains(&at.m)) {
+                for &c in calls.iter().filter(|c| mods.contains(&c.m)) {
+                    let at = self.call_at(c);
                     let d = resolved.entry((at.m, name)).or_insert_with(|| {
                         let names = bound
                             .entry(at.m)
@@ -1790,7 +1902,7 @@ impl<'m> Ctx<'m> {
     /// The module whose default export module `m` re-exports as its own.
     fn default_source(&self, m: usize) -> Option<usize> {
         let module = &self.mods[m];
-        kids(module.tree.root_node()).into_iter().find_map(|st| {
+        kids(module.tree().root_node()).into_iter().find_map(|st| {
             if st.kind() != "export_statement" {
                 return None;
             }
@@ -1932,8 +2044,8 @@ impl<'m> Ctx<'m> {
     /// `operation.route` links the route file of its service that serves that method and path.
     pub fn defined_operations(&self, g: &mut Graph) {
         for def in &self.conv.operations {
-            for at in self.calls_by_name.get(&def.function).into_iter().flatten() {
-                self.defined_operation(g, def, *at);
+            for &c in self.calls_by_name.get(&def.function).into_iter().flatten() {
+                self.defined_operation(g, def, self.call_at(c));
             }
         }
     }
@@ -2067,7 +2179,7 @@ impl<'m> Ctx<'m> {
                 continue;
             }
             let mut calls = Vec::new();
-            all_of(module.tree.root_node(), &["call_expression"], &mut calls);
+            all_of(module.tree().root_node(), &["call_expression"], &mut calls);
             for c in calls {
                 let at = At { m, n: c };
                 if self.inside_primitive(at) {
@@ -2704,27 +2816,27 @@ impl<'m> Ctx<'m> {
                 .get(&format!("this.{name}"))
                 .into_iter()
                 .flatten()
+                .filter(|c| c.m == f.m)
+                .map(|&c| self.call_at(c))
                 .filter(|c| {
-                    c.m == f.m && {
-                        let mut cur = c.n;
-                        let mut inside = false;
-                        while let Some(p) = cur.parent() {
-                            if Some(p.id()) == class.map(|x| x.id()) {
-                                inside = true;
-                                break;
-                            }
-                            cur = p;
+                    let mut cur = c.n;
+                    let mut inside = false;
+                    while let Some(p) = cur.parent() {
+                        if Some(p.id()) == class.map(|x| x.id()) {
+                            inside = true;
+                            break;
                         }
-                        inside
+                        cur = p;
                     }
+                    inside
                 })
-                .copied()
                 .collect();
         }
         self.calls_by_name
             .get(name)
             .into_iter()
             .flatten()
+            .map(|&c| self.call_at(c))
             .filter(|c| {
                 let Some(callee) = callee(c.n) else {
                     return false;
@@ -2738,7 +2850,6 @@ impl<'m> Ctx<'m> {
                     _ => false,
                 }
             })
-            .copied()
             .collect()
     }
 
@@ -2832,31 +2943,17 @@ impl<'m> Ctx<'m> {
             .filter_map(|s| enclosing_function(s.call.n).map(|f| (s.call.m, f.id())))
             .collect();
         for (m, module) in self.mods.iter().enumerate() {
-            if !may_build_url(module.src) {
+            if !self.builds_url[m] {
                 continue;
             }
             let mut templates = Vec::new();
             all_of(
-                module.tree.root_node(),
+                module.tree().root_node(),
                 &["template_string"],
                 &mut templates,
             );
             for t in templates {
-                // The template starts with a base that reads as a URL (`baseUrl`, `origin`,
-                // `endpoint`), so path builders of other kinds (`${collection}/${name}`) are
-                // not taken for HTTP clients.
-                let base = kids(t)
-                    .into_iter()
-                    .find(|k| k.kind() == "template_substitution");
-                let starts = base.is_some_and(|b| b.start_byte() == t.start_byte() + 1);
-                let base = base
-                    .map(|b| self.txt(At { m, n: b }).to_ascii_lowercase())
-                    .unwrap_or_default();
-                if !starts
-                    || !["url", "origin", "endpoint"]
-                        .iter()
-                        .any(|w| base.contains(w))
-                {
+                if !url_template(t, module.src) {
                     continue;
                 }
                 if enclosing_function(t).is_some_and(|f| dapr.contains(&(m, f.id()))) {
@@ -3017,7 +3114,7 @@ impl<'m> Ctx<'m> {
                 continue;
             }
             let mut calls = Vec::new();
-            all_of(module.tree.root_node(), &["call_expression"], &mut calls);
+            all_of(module.tree().root_node(), &["call_expression"], &mut calls);
             // Reported calls by their lines, then the callee's offset.
             let mut found: Vec<((usize, usize), usize, &str)> = Vec::new();
             for c in calls {
@@ -3200,7 +3297,7 @@ impl<'m> Ctx<'m> {
                 continue;
             }
             let mut objs = Vec::new();
-            all_of(module.tree.root_node(), &["object"], &mut objs);
+            all_of(module.tree().root_node(), &["object"], &mut objs);
             for o in objs {
                 for k in kids(o) {
                     let (key, value) = match k.kind() {
@@ -3257,18 +3354,33 @@ impl<'m> Ctx<'m> {
     }
 }
 
-/// What reading a module's imports needs, shared by the threads that read them.
+/// What reading a module's exports and imports needs, shared by the threads that read them:
+/// `auto` while the trees are read (see `Ctx::index`), `tracked` and `exports` while the
+/// imports are resolved (see `Ctx::read_imports`).
 struct ImportScope<'a, 'm> {
     mods: &'m [Module<'m>],
     by_path: &'a HashMap<&'m str, usize>,
     packages: &'a Packages,
-    assigned: &'a [HashSet<&'m str>],
     /// The one module exporting each auto-import name, by package dir and name.
     auto: &'a HashMap<&'a str, HashMap<&'a str, usize>>,
     /// Every tracked path of the revision.
     tracked: &'a BTreeSet<&'a str>,
     /// What each module exports by name, in module order.
     exports: &'a [Exports],
+}
+
+/// An import of a module as its tree gives it, before every module's exports are read.
+enum Pending {
+    /// An `import` or `export ... from` statement that is not type-only: its specifier, the
+    /// names it takes (see `imported_names`) and its lines.
+    Statement {
+        spec: String,
+        names: Option<Vec<String>>,
+        start: usize,
+        end: usize,
+    },
+    /// An auto-import, whose module is known.
+    Auto(Import),
 }
 
 /// What a module exports under a name.
@@ -3353,14 +3465,12 @@ const IMPORTED_EXTS: [&str; 11] = [
 ];
 
 impl ImportScope<'_, '_> {
-    /// Module `m`'s imports, and the specifier and lines of each that names a file of the
-    /// repository that is not tracked.
-    fn module_imports(&self, m: usize) -> (Vec<Import>, Vec<(usize, usize, String)>) {
+    /// Module `m`'s imports, read from its tree at `root`: its `import` and `export ... from`
+    /// statements that are not type-only, each after the auto-imports it imports from
+    /// `#imports`, then the auto-imports of its package it references.
+    fn pending_imports(&self, m: usize, root: TsNode) -> Vec<Pending> {
         let module = &self.mods[m];
-        let root = module.tree.root_node();
         let mut out = Vec::new();
-        let mut missing = Vec::new();
-        let mut seen = HashSet::new();
         // The auto-imports of the package, and those the module already imports.
         let auto = self
             .packages
@@ -3376,59 +3486,33 @@ impl ImportScope<'_, '_> {
             };
             let spec = unquote(&module.src[source.byte_range()]);
             let (start, end) = lines(st);
+            let names = imported_names(module, st);
             // `#imports` names no file: each name imported from it is the package's
             // auto-import of that name.
             if spec == AUTO_IMPORTS && st.kind() == "import_statement" {
-                for name in imported_names(module, st).into_iter().flatten() {
+                for name in names.iter().flatten() {
                     if let Some(&t) = auto.and_then(|a| a.get(name.as_str()))
                         && t != m
                         && auto_seen.insert(t)
                     {
-                        out.push(Import {
+                        out.push(Pending::Auto(Import {
                             to: Target::Module(t),
                             start,
                             end,
-                        });
+                        }));
                     }
                 }
             }
-            let to = self.target(&module.path, &spec);
-            if to == Target::Missing {
-                missing.push((start, end, spec));
-            }
-            // Named imports lead to the modules defining them, past modules re-exporting them;
-            // a name that is a type leads nowhere.
-            let names = match to {
-                Target::Module(t) => imported_names(module, st).map(|names| (t, names)),
-                _ => None,
-            };
-            let Some((t, names)) = names else {
-                out.push(Import { to, start, end });
-                continue;
-            };
-            let mut defining: Vec<usize> = Vec::new();
-            for name in names {
-                seen.clear();
-                let d = match self.defining(t, &name, &mut seen) {
-                    Def::Module(d) => d,
-                    Def::Type => continue,
-                    Def::Unknown => t,
-                };
-                if !defining.contains(&d) {
-                    defining.push(d);
-                }
-            }
-            for d in defining {
-                out.push(Import {
-                    to: Target::Module(d),
-                    start,
-                    end,
-                });
-            }
+            out.push(Pending::Statement {
+                spec,
+                names,
+                start,
+                end,
+            });
         }
         // Auto-imports of the package the module references, each at its first reference.
         let Some(names) = auto else {
-            return (out, missing);
+            return out;
         };
         let mut refs = Vec::new();
         all_of(
@@ -3449,19 +3533,75 @@ impl ImportScope<'_, '_> {
             }
             auto_seen.insert(t);
             let (start, end) = lines(r);
-            out.push(Import {
+            out.push(Pending::Auto(Import {
                 to: Target::Module(t),
                 start,
                 end,
-            });
+            }));
+        }
+        out
+    }
+
+    /// Module `m`'s imports from its `pending` ones, and the specifier and lines of each that
+    /// names a file of the repository that is not tracked. Named imports lead to the modules
+    /// defining them, past modules re-exporting them; a name that is a type leads nowhere.
+    fn module_imports(
+        &self,
+        m: usize,
+        pending: &[Pending],
+    ) -> (Vec<Import>, Vec<(usize, usize, String)>) {
+        let module = &self.mods[m];
+        let mut out = Vec::new();
+        let mut missing = Vec::new();
+        let mut seen = HashSet::new();
+        for p in pending {
+            let (spec, names, start, end) = match p {
+                Pending::Auto(i) => {
+                    out.push(*i);
+                    continue;
+                }
+                Pending::Statement {
+                    spec,
+                    names,
+                    start,
+                    end,
+                } => (spec, names, *start, *end),
+            };
+            let to = self.target(&module.path, spec);
+            if to == Target::Missing {
+                missing.push((start, end, spec.clone()));
+            }
+            let (Target::Module(t), Some(names)) = (to, names) else {
+                out.push(Import { to, start, end });
+                continue;
+            };
+            let mut defining: Vec<usize> = Vec::new();
+            for name in names {
+                seen.clear();
+                let d = match self.defining(t, name, &mut seen) {
+                    Def::Module(d) => d,
+                    Def::Type => continue,
+                    Def::Unknown => t,
+                };
+                if !defining.contains(&d) {
+                    defining.push(d);
+                }
+            }
+            for d in defining {
+                out.push(Import {
+                    to: Target::Module(d),
+                    start,
+                    end,
+                });
+            }
         }
         (out, missing)
     }
 
-    /// What module `m` exports, read from its `export` statements.
-    fn exports_of(&self, m: usize) -> Exports {
+    /// What module `m` exports, read from the `export` statements of its tree at `root`;
+    /// `assigned` are the identifiers its assignments target.
+    fn exports_of(&self, m: usize, root: TsNode, assigned: &HashSet<&str>) -> Exports {
         let module = &self.mods[m];
-        let root = module.tree.root_node();
         let text = |n: TsNode| unquote_name(&module.src[n.byte_range()]);
         let resolve_spec = |spec: &str| {
             bases(self.packages, &module.path, spec).and_then(|b| resolve(self.by_path, &b.paths))
@@ -3472,7 +3612,7 @@ impl ImportScope<'_, '_> {
         let mut locals: Option<(Decls, HashSet<&str>, HashSet<String>)> = None;
         let read_locals = || {
             (
-                scope_decls(module, &self.assigned[m], root),
+                scope_decls(module, assigned, root),
                 bindings(module, root),
                 local_types(module, root),
             )
@@ -3961,7 +4101,7 @@ fn module_bindings<'s>(m: &Module<'s>) -> HashMap<&'s str, Vec<Binding>> {
         }
         names
     };
-    let mut stack = vec![m.tree.root_node()];
+    let mut stack = vec![m.tree().root_node()];
     while let Some(n) = stack.pop() {
         if TYPE_LEVEL.contains(&n.kind()) {
             continue;
@@ -4243,6 +4383,32 @@ fn resolve(by_path: &HashMap<&str, usize>, bases: &[String]) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether template `t` of the module text `src` starts with a base that reads as a URL
+/// (`baseUrl`, `origin`, `endpoint`), so path builders of other kinds (`${collection}/${name}`)
+/// are not taken for HTTP clients.
+fn url_template(t: TsNode, src: &str) -> bool {
+    kids(t)
+        .into_iter()
+        .find(|k| k.kind() == "template_substitution")
+        .is_some_and(|b| {
+            let base = src[b.byte_range()].to_ascii_lowercase();
+            b.start_byte() == t.start_byte() + 1
+                && ["url", "origin", "endpoint"]
+                    .iter()
+                    .any(|w| base.contains(w))
+        })
+}
+
+/// Whether module text `src` with the tree at `root` holds a template [`url_template`] takes.
+fn builds_url(src: &str, root: TsNode) -> bool {
+    if !may_build_url(src) {
+        return false;
+    }
+    let mut templates = Vec::new();
+    all_of(root, &["template_string"], &mut templates);
+    templates.into_iter().any(|t| url_template(t, src))
 }
 
 /// Whether a module may hold a template the `http.client` rule reads: one that starts with a

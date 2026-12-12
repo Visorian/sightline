@@ -21,7 +21,6 @@ pub mod ts;
 use router::{Piece, Router};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::OnceLock;
 use tree_sitter::{Language, Parser, Tree};
 
 /// Rules and what they extract; recorded in the snapshot with the graph, beside the conventions
@@ -69,10 +68,6 @@ pub struct SourceFile {
     /// False for a contract file above the size limits, whose text is not read: only its
     /// blob id pairs it.
     pub read: bool,
-    /// Its syntax tree once [`parse`] parsed it, `None` inside when the parser gave up. A tree
-    /// depends on the text and the extension, which picks the one grammar that parses the file,
-    /// so a file the same at several revisions is parsed once.
-    tree: OnceLock<Option<Tree>>,
 }
 
 impl SourceFile {
@@ -82,38 +77,37 @@ impl SourceFile {
             blob,
             text,
             read,
-            tree: OnceLock::new(),
         }
-    }
-
-    /// The syntax tree [`parse`] made, if it made one.
-    fn tree(&self) -> Option<&Tree> {
-        self.tree.get()?.as_ref()
     }
 }
 
-/// Parses those of `files` with no tree yet in the language `lang`, on up to `threads` threads.
-fn parse(files: &[&SourceFile], lang: &Language, threads: usize) {
-    let todo: Vec<&SourceFile> = files
-        .iter()
-        .copied()
-        .filter(|f| f.tree.get().is_none())
-        .collect();
+/// A parser for `lang`.
+fn parser(lang: &Language) -> Parser {
+    let mut parser = Parser::new();
+    parser
+        .set_language(lang)
+        .expect("the pinned grammars match the tree-sitter ABI");
+    parser
+}
+
+/// The syntax tree of `text`. The parser gives up only when cancelled or out of time, and no
+/// caller sets either.
+fn parse_with(parser: &mut Parser, text: &str) -> Tree {
+    parser
+        .parse(text, None)
+        .expect("a parser without a timeout or cancellation flag finishes")
+}
+
+/// The syntax trees of `files` in the language `lang`, in their order, parsed on up to
+/// `threads` threads.
+fn parse(files: &[&SourceFile], lang: &Language, threads: usize) -> Vec<Tree> {
     par_map(
-        &todo,
+        files,
         threads,
         |f| f.text.len(),
-        || {
-            let mut parser = Parser::new();
-            parser
-                .set_language(lang)
-                .expect("the pinned grammars match the tree-sitter ABI");
-            parser
-        },
-        |parser, _, f| {
-            f.tree.get_or_init(|| parser.parse(&f.text, None));
-        },
-    );
+        || parser(lang),
+        |parser, _, f| parse_with(parser, &f.text),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -819,8 +813,8 @@ pub struct Beyond<'a> {
 }
 
 /// The records of the `callers:` evidence of each `(module path, function)` of `callers` at a
-/// revision (see [`ts::Ctx::references`]): `paths` and `files` as [`extract`] takes them, after
-/// it parsed them, and `beyond` what the evidence reads besides. They are read apart from the
+/// revision (see [`ts::Ctx::references`]): `paths` and `files` as [`extract`] takes them, and
+/// `beyond` what the evidence reads besides. They are read apart from the
 /// graph, which stays as [`extract`] builds it.
 pub fn references(
     paths: &[String],
@@ -835,8 +829,8 @@ pub fn references(
     let by_path: BTreeMap<&str, &SourceFile> =
         files.iter().map(|&f| (f.path.as_str(), f)).collect();
     let packages = config::packages(paths, &by_path, conv);
-    let mut all = ts::parse_all(&files, threads);
-    all.extend(ts::parse_evidence(beyond.files, threads));
+    let mut all = ts::modules(&files);
+    all.extend(ts::evidence_modules(beyond.files));
     all.sort_by(|a, b| a.path.cmp(&b.path));
     let mut cx = ts::Ctx::new(&packages, &all, conv, threads);
     cx.read_imports(&mut Graph::default(), paths, threads);
@@ -845,8 +839,8 @@ pub fn references(
 
 /// Extracts the graph from the tracked `paths` of a revision (all regular blobs, for existence
 /// checks) and the `files` the rules read, with a repository's conventions. `threads` bounds
-/// parallel parsing; files parsed before keep their trees. Everything that depends on more than
-/// one file is built here, for this set of files.
+/// parallel parsing. Everything that depends on more than one file is built here, for this set
+/// of files.
 pub fn extract(
     paths: &[String],
     files: &[&SourceFile],
@@ -859,7 +853,7 @@ pub fn extract(
     let by_path: BTreeMap<&str, &SourceFile> =
         files.iter().map(|&f| (f.path.as_str(), f)).collect();
     let packages = config::packages(paths, &by_path, conv);
-    let mods = ts::parse_all(&files, threads);
+    let mods = ts::modules(&files);
     let mut cx = ts::Ctx::new(&packages, &mods, conv, threads);
     cx.read_imports(&mut g, paths, threads);
     cx.route_nodes(&mut g, paths);

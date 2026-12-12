@@ -405,7 +405,7 @@ impl<'m> Ctx<'m> {
                 "arrow_function" | "function_expression" | "function" | "generator_function"
             )
         };
-        kids(module.tree.root_node()).into_iter().any(|st| {
+        kids(module.tree().root_node()).into_iter().any(|st| {
             let (d, default) = if st.kind() == "export_statement" {
                 let mut c = st.walk();
                 let default = st.children(&mut c).any(|k| k.kind() == "default");
@@ -474,7 +474,7 @@ impl<'m> Ctx<'m> {
         let module = &self.mods[m];
         let src = module.src;
         let text = |n: TsNode<'m>| &src[n.byte_range()];
-        let root = module.tree.root_node();
+        let root = module.tree().root_node();
         let mut h = Head::default();
         if root.has_error() {
             errors(root, src, &mut h.errors);
@@ -873,7 +873,7 @@ fn commonjs(m: &Module) -> bool {
         return false;
     }
     let bound = module_bindings(m);
-    let mut stack = vec![m.tree.root_node()];
+    let mut stack = vec![m.tree().root_node()];
     while let Some(n) = stack.pop() {
         if TYPE_LEVEL.contains(&n.kind()) {
             continue;
@@ -1446,7 +1446,7 @@ impl<'c, 'm> Search<'c, 'm> {
             u.parent()
                 .is_some_and(|c| c.kind() == "call_expression" && same(c.field(F::Function), u))
         };
-        let mut stack = vec![module.tree.root_node()];
+        let mut stack = vec![module.tree().root_node()];
         while let Some(n) = stack.pop() {
             let kind = n.kind();
             if n.is_extra()
@@ -1532,7 +1532,7 @@ impl<'c, 'm> Search<'c, 'm> {
             free: BTreeSet::new(),
             quiet: Vec::new(),
         };
-        let mut stack = vec![module.tree.root_node()];
+        let mut stack = vec![module.tree().root_node()];
         while let Some(n) = stack.pop() {
             let kind = n.kind();
             if n.is_extra()
