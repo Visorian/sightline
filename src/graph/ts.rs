@@ -609,11 +609,15 @@ fn auto_package<'p>(packages: &'p Packages, path: &str) -> Option<&'p Package> {
 }
 
 impl<'m> Ctx<'m> {
+    /// The context of `mods`, indexed on up to `threads` threads. With `keep_trees` every
+    /// module keeps the tree it was indexed from, for a reader that visits them all (see
+    /// [`Ctx::references`]).
     pub fn new(
         packages: &'m Packages,
         mods: &'m [Module<'m>],
         conv: &'m Conventions,
         threads: usize,
+        keep_trees: bool,
     ) -> Self {
         let mut cx = Ctx {
             mods,
@@ -642,7 +646,7 @@ impl<'m> Ctx<'m> {
             by_declaration: OnceCell::new(),
             auto_declared: OnceCell::new(),
         };
-        cx.index(threads);
+        cx.index(threads, keep_trees);
         cx
     }
 
@@ -663,9 +667,9 @@ impl<'m> Ctx<'m> {
     /// entries, added in module order, what they export, and what they import, which
     /// `read_imports` resolves once every module's exports are read. The utils modules are
     /// parsed once before, since every module's references to auto-imports depend on the names
-    /// they declare. A module's tree is dropped once read, unless a rule reads it again for
-    /// certain (see `read_again`).
-    fn index(&mut self, threads: usize) {
+    /// they declare. A module's tree is dropped once read, unless `keep_trees` or a rule reads
+    /// it again for certain (see `read_again`).
+    fn index(&mut self, threads: usize, keep_trees: bool) {
         let (mods, packages, conv) = (self.mods, self.packages, self.conv);
         let utils: Vec<usize> = (0..mods.len())
             .filter(|&m| auto_package(packages, &mods[m].path).is_some())
@@ -713,7 +717,7 @@ impl<'m> Ctx<'m> {
                 let exports = scope.exports_of(m, root, &ix.assigned);
                 let imports = scope.pending_imports(m, root);
                 let builds_url = builds_url(module.src, root);
-                if builds_url || read_again(packages, conv, module) {
+                if keep_trees || builds_url || read_again(packages, conv, module) {
                     module.tree.get_or_init(|| tree);
                 }
                 Read {

@@ -832,7 +832,7 @@ pub fn references(
     let mut all = ts::modules(&files);
     all.extend(ts::evidence_modules(beyond.files));
     all.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut cx = ts::Ctx::new(&packages, &all, conv, threads);
+    let mut cx = ts::Ctx::new(&packages, &all, conv, threads, true);
     cx.read_imports(&mut Graph::default(), paths, threads);
     cx.references(callers, paths, beyond.tsconfigs, grep)
 }
@@ -854,7 +854,7 @@ pub fn extract(
         files.iter().map(|&f| (f.path.as_str(), f)).collect();
     let packages = config::packages(paths, &by_path, conv);
     let mods = ts::modules(&files);
-    let mut cx = ts::Ctx::new(&packages, &mods, conv, threads);
+    let mut cx = ts::Ctx::new(&packages, &mods, conv, threads, false);
     cx.read_imports(&mut g, paths, threads);
     cx.route_nodes(&mut g, paths);
     cx.reexports(&mut g);
