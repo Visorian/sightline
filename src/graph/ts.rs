@@ -563,6 +563,31 @@ struct Read<'m> {
     builds_url: bool,
 }
 
+/// Whether a rule reads the tree of `module` after indexing, whatever the other modules hold:
+/// `route_nodes` reads each file below a route directory of a service and `find_sites` each
+/// module that may invoke a service, as `http_clients` reads each that builds a URL.
+fn read_again(packages: &Packages, conv: &Conventions, module: &Module) -> bool {
+    let route = packages.list.iter().any(|p| {
+        p.service.is_some()
+            && p.route_roots.iter().any(|(root, _)| {
+                module
+                    .path
+                    .strip_prefix(root.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+            })
+    });
+    route || may_invoke(conv, module.src)
+}
+
+/// Whether module text `src` may hold an invocation site (see `Ctx::sites`): it names a client
+/// function the conventions name or, with the Dapr preset, the `dapr-app-id` header or the Dapr
+/// invocation path.
+fn may_invoke(conv: &Conventions, src: &str) -> bool {
+    let dapr = conv.enabled(Preset::Dapr);
+    (dapr && (src.contains("dapr-app-id") || src.contains(DAPR_INVOKE)))
+        || conv.clients.iter().any(|c| src.contains(&c.function))
+}
+
 /// The package whose auto-imports the module at `path` declares: one with route roots, the
 /// module in its `server/utils/` or `utils/` directory.
 fn auto_package<'p>(packages: &'p Packages, path: &str) -> Option<&'p Package> {
@@ -630,13 +655,14 @@ impl<'m> Ctx<'m> {
         }
     }
 
-    /// Indexes the modules on up to `threads` threads, each from one parse whose tree is
-    /// dropped once read: their index entries, added in module order, what they export, and
-    /// what they import, which `read_imports` resolves once every module's exports are read.
-    /// The utils modules are parsed once before, since every module's references to
-    /// auto-imports depend on the names they declare.
+    /// Indexes the modules on up to `threads` threads, each from one parse: their index
+    /// entries, added in module order, what they export, and what they import, which
+    /// `read_imports` resolves once every module's exports are read. The utils modules are
+    /// parsed once before, since every module's references to auto-imports depend on the names
+    /// they declare. A module's tree is dropped once read, unless a rule reads it again for
+    /// certain (see `read_again`).
     fn index(&mut self, threads: usize) {
-        let (mods, packages) = (self.mods, self.packages);
+        let (mods, packages, conv) = (self.mods, self.packages, self.conv);
         let utils: Vec<usize> = (0..mods.len())
             .filter(|&m| auto_package(packages, &mods[m].path).is_some())
             .collect();
@@ -682,11 +708,15 @@ impl<'m> Ctx<'m> {
                 let ix = index_module(packages, m, module, root);
                 let exports = scope.exports_of(m, root, &ix.assigned);
                 let imports = scope.pending_imports(m, root);
+                let builds_url = builds_url(module.src, root);
+                if builds_url || read_again(packages, conv, module) {
+                    module.tree.get_or_init(|| tree);
+                }
                 Read {
                     ix,
                     exports,
                     imports,
-                    builds_url: builds_url(module.src, root),
+                    builds_url,
                 }
             },
         );
@@ -2166,18 +2196,11 @@ impl<'m> Ctx<'m> {
         let mut out = Vec::new();
         let dapr = self.conv.enabled(Preset::Dapr);
         for (m, module) in self.mods.iter().enumerate() {
-            let header = dapr && module.src.contains("dapr-app-id");
-            let url = dapr && module.src.contains(DAPR_INVOKE);
-            if !header
-                && !url
-                && !self
-                    .conv
-                    .clients
-                    .iter()
-                    .any(|c| module.src.contains(&c.function))
-            {
+            if !may_invoke(self.conv, module.src) {
                 continue;
             }
+            let header = dapr && module.src.contains("dapr-app-id");
+            let url = dapr && module.src.contains(DAPR_INVOKE);
             let mut calls = Vec::new();
             all_of(module.tree().root_node(), &["call_expression"], &mut calls);
             for c in calls {
