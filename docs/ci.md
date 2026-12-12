@@ -6,7 +6,7 @@ Interface checks run directly on Git checkouts and portable graph files without 
 
 GitHub releases attach two Linux x86_64 binaries built on Ubuntu 22.04, each with a `.sha256` file. Both require glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9, and later).
 
-- **`sightline-ci-x86_64-linux`** is the slim CI build, roughly one-fifth the size of the full binary. It runs `graph`, `flows`, `diff`, and `evidence` with `--repo` and `--graph` and produces byte-identical output to the full build. Unsupported commands (`index`, `ask`, `mcp`, `replay`, benchmark commands) and `--db` exit `2` with a message naming the full build. Releases include this binary from `v0.2.0` onward (`v0.1.0` shipped the full build only).
+- **`sightline-ci-x86_64-linux`** is the slim CI build, roughly one-fifth the size of the full binary. It runs `graph`, `flows`, `diff`, `impact`, and `evidence` with `--repo` and `--graph` and produces byte-identical output to the full build. Unsupported commands (`index`, `ask`, `mcp`, `replay`, benchmark commands) and `--db` exit `2` with a message naming the full build. Releases include this binary from `v0.2.0` onward (`v0.1.0` shipped the full build only).
 - **`sightline-x86_64-linux`** is the full build with every command.
 
 To build from source, run `cargo build --release` for the full binary or `cargo build --release --no-default-features` for the slim binary.
@@ -92,6 +92,10 @@ Notes on customizing this workflow:
 - `flows --check` applies each revision's own `.sightline-checks.toml`, while `diff` applies base's file to both revisions. Protect `.sightline-checks.toml` with `CODEOWNERS` so rule edits require review.
 - `|| [ $? -eq 1 ]` allows existing findings in the base report while still failing the step on errors (exit `2`). To keep findings baselined permanently across runs, commit a baseline report and pass it to `--baseline`.
 - Drop the `gh pr comment` command to write the diff to the job summary only, or pass `--fail-on-new` to `sightline diff` to make `diff` the gating step instead of `flows --check`. Use `diff --json` when feeding an automated reviewer or artifact.
+
+## Threat model review
+
+For [`sightline impact`](impact.md), fetch the target tip, the PR head, and enough of both histories to reach their merge base. Pass the original PR head and target SHAs. The merge commit and its first parent used above describe a different comparison.
 
 ## Publishing a graph for other repositories
 

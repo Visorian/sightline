@@ -36,6 +36,8 @@ mod gateways;
 mod graph;
 #[path = "cli/guards.rs"]
 mod guards;
+#[path = "cli/impact.rs"]
+mod impact;
 #[path = "cli/imports.rs"]
 mod imports;
 #[path = "cli/matching.rs"]

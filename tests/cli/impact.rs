@@ -1,0 +1,203 @@
+//! PR impact is based on the target's model and the changes since the merge base.
+use super::checks::{CONVENTIONS, HANDLER, init, service};
+use super::*;
+use serde_json::json;
+
+const MODEL: &str = "policy/boundaries.md";
+
+fn impact(repo: &Path, base: &str, head: &str) -> Value {
+    let output = run(plain(&[
+        "impact",
+        "--repo",
+        repo.to_str().unwrap(),
+        "--base",
+        base,
+        "--head",
+        head,
+        "--threat-model",
+        MODEL,
+        "--json",
+    ]));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn maps_both_names_of_moves_and_test_edits_using_the_target_model() {
+    let tmp = TempDir::new("impact-merge");
+    let repo = tmp.path("shop");
+    init(&repo, CONVENTIONS);
+    write(&repo, "src/limit.rs", "const LIMIT: u32 = 8;");
+    let fork = commit_all(&repo, "fork");
+    write(
+        &repo,
+        MODEL,
+        r#"### CAP-1 Request size
+Code: `src/**/limit.rs`
+Tests: `tests/*.rs`
+
+### LOG-2 Storage
+Code: `lib/**`
+
+### PAY-3 Receipts
+Code: `billing/**`
+"#,
+    );
+    write(&repo, "billing/receipt", "only on target");
+    let base = commit_all(&repo, "new policy");
+    git(&repo, &["checkout", "-q", "-b", "feature", &fork]);
+    write(&repo, "lib/quota.rs", "const LIMIT: u32 = 8;");
+    git(&repo, &["rm", "src/limit.rs"]);
+    write(&repo, "tests/quota.rs", "check limit");
+    let head = commit_all(&repo, "move and test");
+    write(&repo, MODEL, "uncommitted");
+    git(&repo, &["config", "diff.relative", "true"]);
+    let r = impact(&repo.join("policy"), &base, &head);
+    assert_eq!(r["base"], base);
+    assert_eq!(r["mergeBase"], fork);
+    assert_eq!(r["head"], head);
+    assert_eq!(r["state"], "boundary-touched");
+    assert_eq!(r["modelChanged"], false);
+    let sections = r["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 2);
+    assert_eq!(sections[0]["id"], "CAP-1");
+    assert_eq!(sections[0]["code"], json!(["src/limit.rs"]));
+    assert_eq!(sections[0]["tests"], json!(["tests/quota.rs"]));
+    assert_eq!(sections[1]["code"], json!(["lib/quota.rs"]));
+}
+
+#[test]
+fn a_new_route_links_to_the_base_rules_even_if_the_patch_removes_the_map() {
+    let tmp = TempDir::new("impact-rule");
+    let repo = tmp.path("shop");
+    init(&repo, CONVENTIONS);
+    service(&repo, "store");
+    write(&repo, "services/store/routes/home.get.ts", HANDLER);
+    write(
+        &repo,
+        ".sightline.toml",
+        &format!("{CONVENTIONS}\n[[guards]]\nname = \"auth\"\ncall = \"requireSession\"\n"),
+    );
+    write(&repo, MODEL, "### OLD-1 Previous policy\nCode: `src/**`\n");
+    let fork = commit_all(&repo, "fork");
+    write(
+        &repo,
+        ".sightline-checks.toml",
+        r#"[[rules]]
+id = "entry"
+ref = "AUTH-1, AUD-2"
+kind = "guarded"
+scope = ["service:store & path:/**"]
+guard = ["auth"]
+"#,
+    );
+    write(
+        &repo,
+        MODEL,
+        "### AUTH-1 Identity\nCode: `lib/auth/**`\n### AUD-2 Audit\nCode: `lib/audit/**`\n",
+    );
+    let base = commit_all(&repo, "existing policy");
+    git(&repo, &["checkout", "-q", "-b", "feature", &fork]);
+    write(&repo, "services/store/routes/new.get.ts", HANDLER);
+    write(&repo, MODEL, "rewritten");
+    let head = commit_all(&repo, "new endpoint");
+    let r = impact(&repo, &base, &head);
+    assert_eq!(r["state"], "surface-changed", "{r}");
+    assert_eq!(r["newFindings"], 1);
+    assert_eq!(r["changes"]["routes"], 1);
+    assert_eq!(r["modelChanged"], true);
+    for (i, id) in ["AUTH-1", "AUD-2"].into_iter().enumerate() {
+        assert_eq!(r["sections"][i]["id"], id);
+        assert_eq!(r["sections"][i]["rules"], json!(["shop/entry"]));
+    }
+}
+
+#[test]
+fn distinguishes_model_edits_and_incomplete_coverage_from_an_unmapped_change() {
+    let tmp = TempDir::new("impact-model");
+    let repo = tmp.path("shop");
+    init(&repo, CONVENTIONS);
+    let missing = commit_all(&repo, "no model");
+    write(&repo, MODEL, "### DOC-1 Product data\nCode: broken\n");
+    let broken = commit_all(&repo, "incomplete map");
+    let model = "### DOC-1 Product data\nCode: `store/**`\n```\n### SAMPLE Example\nCode: `**`\n```\n### DOC-2 Other\nCode: `lib/**`\n";
+    write(&repo, MODEL, model);
+    let base = commit_all(&repo, "document the model");
+    write(&repo, "notes.txt", "release notes");
+    let head = commit_all(&repo, "notes");
+    for revision in [&missing, &broken] {
+        assert_eq!(impact(&repo, revision, &head)["state"], "unknown");
+    }
+    assert_eq!(impact(&repo, &base, &head)["state"], "none");
+    write(
+        &repo,
+        MODEL,
+        &model.replace("Product data", "Product data\nKeep for one day."),
+    );
+    let edited = commit_all(&repo, "change retention");
+    let report = impact(&repo, &head, &edited);
+    assert_eq!(report["modelSections"], json!(["DOC-1"]));
+    assert_eq!(report["sections"][0]["id"], "DOC-1");
+    assert_eq!(report["sections"].as_array().unwrap().len(), 1);
+    write(
+        &repo,
+        MODEL,
+        &format!("{model}### DOC-3 Cache\nCode: `tmp/**`\n"),
+    );
+    let added = commit_all(&repo, "document another boundary");
+    let report = impact(&repo, &head, &added);
+    assert_eq!(report["modelSections"], json!(["DOC-3"]));
+    assert!(report["evidence"].to_string().contains("DOC-3"));
+    git(&repo, &["rm", MODEL]);
+    let erased = commit_all(&repo, "delete model");
+    let report = impact(&repo, &head, &erased);
+    assert_eq!(report["state"], "boundary-touched");
+    assert_eq!(report["modelChanged"], true);
+    assert_eq!(report["modelSections"], json!(["DOC-1", "DOC-2"]));
+}
+
+#[test]
+fn stale_exceptions_already_on_the_target_are_not_pr_changes() {
+    let tmp = TempDir::new("impact-stale");
+    let repo = tmp.path("shop");
+    init(&repo, CONVENTIONS);
+    write(&repo, MODEL, "### DATA-1 Orders\nCode: `store/**`\n");
+    write(
+        &repo,
+        ".sightline-checks.toml",
+        r#"[[accept]]
+id = "hidden:calls:invoke.client:shop:route:a.ts->shop:route:b.ts@a.ts"
+reason = "old edit"
+"#,
+    );
+    let base = commit_all(&repo, "existing exception");
+    write(&repo, "notes.txt", "notes");
+    let head = commit_all(&repo, "notes");
+    let report = impact(&repo, &base, &head);
+    assert_eq!(report["state"], "none");
+    assert_eq!(report["changes"], json!({}));
+    assert_eq!(report["evidence"], json!([]));
+}
+
+#[test]
+fn evidence_fits_the_recipient_even_for_many_long_section_names() {
+    let tmp = TempDir::new("impact-bounds");
+    let repo = tmp.path("shop");
+    init(&repo, CONVENTIONS);
+    let model: String = (1..=9)
+        .map(|i| format!("### C-{i} {}\nCode: `src/*`\n", "🧭".repeat(200)))
+        .collect();
+    write(&repo, MODEL, &model);
+    let base = commit_all(&repo, "many sections");
+    write(&repo, "src/example", "data");
+    let head = commit_all(&repo, "touch all sections");
+    let r = impact(&repo, &base, &head);
+    assert_eq!(r["sections"].as_array().unwrap().len(), 9);
+    let lines = r["evidence"].as_array().unwrap();
+    assert_eq!(lines.len(), 6);
+    assert!(
+        lines
+            .iter()
+            .all(|l| (1..=300).contains(&l.as_str().unwrap().encode_utf16().count()))
+    );
+    assert!(lines.last().unwrap().as_str().unwrap().contains("more"));
+}

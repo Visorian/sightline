@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 
+pub mod impact;
+
 const SPEC: Spec = Spec {
     usage: "usage: sightline diff --repo [<name>=]<checkout> --base <rev> [--head HEAD]
                       [--conventions <file>] [--checks <file>] [--db|--graph [<name>=]<value> ...]
@@ -1131,6 +1133,10 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
     let Some(a) = Args::parse(raw, &SPEC)? else {
         return Ok(ExitCode::SUCCESS);
     };
+    compare(&a, None)
+}
+
+fn compare(a: &Args, model: Option<&str>) -> Result<ExitCode> {
     let max_chars = a.num("max-chars", 60_000usize)?;
     if max_chars < 1000 {
         bail!("--max-chars must be at least 1000");
@@ -1155,8 +1161,13 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
         },
         _ => bail!("give one --conventions file"),
     };
-    let base_sha = resolve(checkout, a.req("base")?)?;
+    let target = resolve(checkout, a.req("base")?)?;
     let head_sha = resolve(checkout, a.opt("head").unwrap_or("HEAD"))?;
+    let base_sha = if model.is_some() {
+        impact::merge_base(checkout, &target, &head_sha)?
+    } else {
+        target.clone()
+    };
     // The root files at both revisions, read once for loading and for their edits.
     let both = |path: &str| -> Result<Edit> {
         Ok((
@@ -1177,16 +1188,20 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
         || base_conv.conv.name.clone().unwrap_or_else(|| dir.clone()),
         str::to_string,
     );
-    let others = sources::parse_of(&a, &["db", "graph"])?;
+    let others = sources::parse_of(a, &["db", "graph"])?;
     if others.iter().any(|o| o.name == name) {
         bail!("two repositories are named {name:?}; name them with <name>=<value>");
     }
     let (others, _) = sources::load(&others, sources::Load::Links)?;
     let checks = match a.opt("checks") {
         Some(f) => checks::load_file(f)?,
-        None => checks::from_blob(checks_at.0.clone(), &base_sha)?
-            .map(|(c, _)| c.owned_by(&name))
-            .unwrap_or_default(),
+        None => if target == base_sha {
+            checks::from_blob(checks_at.0.clone(), &target)?
+        } else {
+            checks::at_revision(checkout, &target)?
+        }
+        .map(|(c, _)| c.owned_by(&name))
+        .unwrap_or_default(),
     };
     // The evidence selectors of the checks that name the diffed repository, which a selector
     // without a prefix in a --checks file names too.
@@ -1236,8 +1251,9 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
         base: &base,
         head: &head,
     };
-    // Base's checks name what base has; at head a selector may name nothing any more.
-    let rb = base.report(&checks, true)?;
+    // A target rule can name code added after the PR forked. Only validate
+    // selectors strictly when the policy and the comparison base coincide.
+    let rb = base.report(&checks, target == base_sha || a.opt("checks").is_some())?;
     let rh = head.report(&checks, false)?;
     let own = |k: &str| {
         matches!(
@@ -1304,21 +1320,24 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
         }
         None => Default::default(),
     };
-    // Accept entries for hidden evidence there is none of: listed, not counted.
-    for a in checks
-        .accepts
-        .iter()
-        .filter(|a| a.id.starts_with(HIDDEN) && !held.contains(&a.id))
-    {
-        hidden_items.push(Change::plain(
-            "stale",
-            format!(
-                "accept entry `{}` holds no hidden evidence at head ({})",
-                a.id, a.reason
-            ),
-            Side::Head,
-            Vec::new(),
-        ));
+    // Diff also lists unused exceptions. They can predate the PR, so they
+    // provide no evidence that the PR changed the interface.
+    if model.is_none() {
+        for a in checks
+            .accepts
+            .iter()
+            .filter(|a| a.id.starts_with(HIDDEN) && !held.contains(&a.id))
+        {
+            hidden_items.push(Change::plain(
+                "stale",
+                format!(
+                    "accept entry `{}` holds no hidden evidence at head ({})",
+                    a.id, a.reason
+                ),
+                Side::Head,
+                Vec::new(),
+            ));
+        }
     }
     let mut groups = vec![Group {
         key: "files",
@@ -1436,7 +1455,21 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
             .count(),
     ));
     new.retain(|(_, n)| *n > 0);
-    if a.switch("json") {
+    if let Some(path) = model {
+        let report = impact::report(
+            checkout,
+            path,
+            &target,
+            &d,
+            &groups,
+            new.iter().map(|(_, n)| n).sum(),
+        )?;
+        if a.switch("json") {
+            println!("{}", serde_json::to_string(&report)?);
+        } else {
+            report.print();
+        }
+    } else if a.switch("json") {
         println!(
             "{}",
             serde_json::to_string_pretty(&to_json(&d, &groups, &new, &checks.origins))?
