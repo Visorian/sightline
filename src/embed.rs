@@ -146,8 +146,12 @@ pub fn embed_all(
                     if b >= n_batches || failure.lock().unwrap().is_some() {
                         break;
                     }
-                    let file = dir.map(|d| d.join(format!("{b:06}.bin")));
                     let slice = &texts[b * batch..((b + 1) * batch).min(texts.len())];
+                    let file = dir.map(|d| {
+                        let fields = [&client.endpoint, &client.model].into_iter().chain(slice);
+                        let digest = crate::util::fields_digest(fields.map(String::as_str));
+                        d.join(format!("{b:06}-{digest}.bin"))
+                    });
                     let result = match &file {
                         Some(f) if f.exists() => read_f32(f, slice.len()).map(|(dims, data)| {
                             data.chunks_exact(dims).map(<[f32]>::to_vec).collect()

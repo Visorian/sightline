@@ -207,8 +207,15 @@ pub fn extract(g: &mut Graph, files: &[&SourceFile], conv: &GoOperations, thread
                 .and_then(|k| fields.get(k))
                 .map(|v| {
                     let mut lits = Vec::new();
-                    all_of(*v, "identifier", &mut lits);
-                    all_of(*v, "interpreted_string_literal", &mut lits);
+                    super::all_of(
+                        *v,
+                        &[
+                            "identifier",
+                            "interpreted_string_literal",
+                            "raw_string_literal",
+                        ],
+                        &mut lits,
+                    );
                     lits.iter()
                         .filter_map(|x| eval(&gofiles, scope, fi, *x, 0))
                         .collect::<Vec<_>>()

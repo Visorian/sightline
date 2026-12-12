@@ -256,6 +256,40 @@ fn rules_name_gateways_as_callers_of_the_routes_they_expose() {
 }
 
 #[test]
+fn exposing_a_route_with_an_existing_dynamic_call_can_break_a_flow_rule() {
+    let tmp = TempDir::new("gw-dynamic");
+    let repo = tmp.path("harbor");
+    harbor(&repo, &format!("{CONVENTIONS}{GATEWAYS}"), "");
+    write(
+        &repo,
+        "services/chandler/routes/bridge/logs.get.ts",
+        "export default defineEventHandler(event => callService('vault', getQuery(event).path))\n",
+    );
+    write(
+        &repo,
+        ".sightline-checks.toml",
+        r#"[[rules]]
+id = "entry"
+kind = "forbid"
+from = ["gateway:public"]
+to = ["service:vault"]
+reach = "flows"
+"#,
+    );
+    let base = commit_all(&repo, "dynamic call behind wharf");
+    table(
+        &repo,
+        r#",
+      { "door": "door:public", "at": "/bridge", "pool": "chandler.pool/80" }"#,
+    );
+    let head = commit_all(&repo, "expose the same route publicly");
+    let (code, d) = diff(&repo, &base, &head);
+    assert_eq!(code, 1, "{d}");
+    assert_eq!(d["findings"][0]["rule"], "harbor/entry");
+    assert_eq!(d["findings"][0]["status"], "violation");
+}
+
+#[test]
 fn diff_lists_the_routes_a_new_entry_exposes() {
     let tmp = TempDir::new("gw-diff");
     let repo = tmp.path("harbor");

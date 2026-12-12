@@ -127,7 +127,7 @@ Rule findings use readable IDs of the form `rule:<rule>:<status>:<identity>`. Th
 
 - `<repo>:<node key>-><repo>:<node key>` for calls and flows
 - `allows:<repo>:<caller>-><callee>` for ACL allowances
-- The sorted cycle members for `acyclic`
+- The sorted cycle members for `acyclic`, with a repository prefix for names that occur in more than one repository in scope
 - `<repo>:<node key>` for unguarded routes in `guarded`
 - The unresolved site's ID, so accepting one dynamic call does not hide a second dynamic call added later
 

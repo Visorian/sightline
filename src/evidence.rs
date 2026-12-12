@@ -17,7 +17,6 @@ use crate::graph::{
 };
 use crate::util::{Args, Spec};
 use anyhow::{Context, Result, bail};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Write as _};
 use std::process::{Command, ExitCode};
@@ -206,17 +205,7 @@ fn callers_digest(refs: &[Reference]) -> String {
         .map(|r| [r.path.as_str(), r.kind, r.text.as_str()])
         .collect();
     fields.sort_unstable();
-    let mut h = Sha256::new();
-    for field in fields.iter().flatten() {
-        h.update((field.len() as u64).to_be_bytes());
-        h.update(field.as_bytes());
-    }
-    h.finalize()
-        .iter()
-        .fold(String::with_capacity(64), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        })
+    crate::util::fields_digest(fields.into_iter().flatten())
 }
 
 /// What `selectors` pin at revision `sha` of the checkout `repo`. `found` holds the records of
@@ -628,28 +617,18 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
     if named.is_empty() {
         bail!("give at least one --repo");
     }
-    let file = a.opt("checks");
-    let (repos, checks) =
-        crate::sources::load(&named, Some(&|r| crate::flows::checks_of(file, r)))?;
-    let entries: Vec<&Accept> = match a.opt("accept") {
-        Some(id) => {
-            let Some(e) = checks.accepts.iter().find(|x| x.id == id) else {
-                bail!("no accept entry of the checks has the id {id:?}");
-            };
-            if e.evidence.is_empty() {
-                bail!(
-                    "{} carries no evidence; add `evidence = {{ \"<selector>\" = \"\" }}` to it",
-                    e.at
-                );
-            }
-            vec![e]
-        }
-        None => checks
-            .accepts
-            .iter()
-            .filter(|x| !x.evidence.is_empty())
-            .collect(),
-    };
+    let (repos, checks) = crate::sources::load(
+        &named,
+        crate::sources::Load::Evidence {
+            file: a.opt("checks"),
+            accept: a.opt("accept"),
+        },
+    )?;
+    let entries: Vec<_> = checks
+        .accepts
+        .iter()
+        .filter(|x| !x.evidence.is_empty())
+        .collect();
     if entries.is_empty() {
         eprintln!("no accept entry carries evidence");
     }

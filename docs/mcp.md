@@ -32,7 +32,7 @@ A question that spans several repositories retrieves poorly as a single query. I
 
 ## Tool reference
 
-The server annotates all three tools as read-only, non-destructive, idempotent, and closed-world. Every tool rejects unknown arguments.
+All three tools are read-only, non-destructive and idempotent. `context_pack` and `search_code` send uncached queries to the configured embedding provider. Only `interfaces` is closed-world. Every tool rejects unknown arguments.
 
 ### `context_pack`
 

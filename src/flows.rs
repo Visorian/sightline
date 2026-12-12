@@ -186,11 +186,14 @@ pub fn workspaces(dbs: &[&str]) -> Result<Vec<(String, PathBuf)>> {
 
 #[cfg(feature = "full")]
 /// Reads the graphs that can be read, with a note on each workspace left out.
-pub fn load_available(workspaces: &[(String, PathBuf)]) -> (Vec<Repo>, Vec<String>) {
+pub fn load_available(
+    workspaces: &[(String, PathBuf)],
+    own_checks: bool,
+) -> (Vec<Repo>, Vec<String>) {
     let mut repos = Vec::new();
     let mut notes = Vec::new();
     for (name, dir) in workspaces {
-        match load_one(name, dir) {
+        match load_one(name, dir, own_checks) {
             Ok(r) => repos.push(r),
             Err(e) => notes.push(format!("{name} left out: {e:#}")),
         }
@@ -199,13 +202,17 @@ pub fn load_available(workspaces: &[(String, PathBuf)]) -> (Vec<Repo>, Vec<Strin
 }
 
 #[cfg(feature = "full")]
-fn load_one(name: &str, dir: &Path) -> Result<Repo> {
+fn load_one(name: &str, dir: &Path, own_checks: bool) -> Result<Repo> {
     let snap = Workspace::open(dir).open_current()?;
     Ok(Repo {
         name: name.to_string(),
         revision: snap.meta.revision.clone(),
         g: snap.graph()?,
-        checks: snapshot_checks(&snap.meta)?,
+        checks: if own_checks {
+            snapshot_checks(&snap.meta)?
+        } else {
+            None
+        },
         evidence: None,
     })
 }
@@ -376,9 +383,11 @@ impl World {
                 });
             }
         }
-        w.join_operations();
-        w.join_contracts();
-        w.join_paths();
+        if w.repos.len() > 1 {
+            w.join_operations();
+            w.join_contracts();
+            w.join_paths();
+        }
         w
     }
 
@@ -1123,7 +1132,9 @@ impl World {
                             "the ACL lets {a} call {b}, and no call of {a} to {b} was found{note}"
                         ),
                         cites,
-                        id: identity(&[&repo.name, a, b]),
+                        // A possible call disappearing makes the unused allowance a new
+                        // violation, even when the previous uncertainty was baselined.
+                        id: identity(&[&repo.name, a, b, status.as_str()]),
                         status,
                         ..Default::default()
                     });
@@ -1915,9 +1926,14 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
         );
     }
     let baseline = baseline.map(|(ids, _)| ids);
-    let file = a.opt("checks");
-    let in_force = |repos: &[Repo]| checks_of(file, repos);
-    let (repos, checks) = sources::load(&named, check.then_some(&in_force as sources::InForce))?;
+    let mode = if check {
+        sources::Load::Check {
+            file: a.opt("checks"),
+        }
+    } else {
+        sources::Load::Links
+    };
+    let (repos, checks) = sources::load(&named, mode)?;
     let w = World::new(repos);
     let mut fails = false;
     let text = if check {

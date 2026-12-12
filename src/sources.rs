@@ -210,14 +210,24 @@ fn conventions(a: &Args) -> Result<Vec<Option<String>>> {
     Ok(out)
 }
 
-/// The checks in force, given the repositories with the checks file each revision carries.
-pub type InForce<'a> = &'a dyn Fn(&[Repo]) -> Result<Checks>;
+pub enum Load<'a> {
+    Links,
+    Check {
+        file: Option<&'a str>,
+    },
+    Evidence {
+        file: Option<&'a str>,
+        accept: Option<&'a str>,
+    },
+}
 
-/// Reads or builds each repository's graph, with the checks file its revision carries. With
-/// `checks`, also the checks in force, which it gives once every revision is known and before a
-/// graph is built from a checkout, and each `--repo` source digests the evidence selectors of
-/// their accept entries that name it (see [`crate::evidence`]); without, default checks.
-pub fn load(named: &[Named], checks: Option<InForce>) -> Result<(Vec<Repo>, Checks)> {
+/// Resolve the checks before loading source files so each checkout reads only the evidence
+/// the selected entries need. Link queries and external checks ignore repository checks.
+pub fn load(named: &[Named], mode: Load) -> Result<(Vec<Repo>, Checks)> {
+    let own = matches!(
+        mode,
+        Load::Check { file: None } | Load::Evidence { file: None, .. }
+    );
     // Each checkout's revision, conventions and checks file first, its graph once the evidence
     // the checks name is known; workspaces and graph files are read whole.
     let mut repos = Vec::with_capacity(named.len());
@@ -227,7 +237,11 @@ pub fn load(named: &[Named], checks: Option<InForce>) -> Result<(Vec<Repo>, Chec
             #[cfg(feature = "full")]
             Source::Db(dir) => {
                 let snap = Workspace::open(dir).open_current()?;
-                let checks = crate::flows::snapshot_checks(&snap.meta)?;
+                let checks = if own {
+                    crate::flows::snapshot_checks(&snap.meta)?
+                } else {
+                    None
+                };
                 (snap.meta.revision.clone(), snap.graph()?, checks)
             }
             Source::Repo {
@@ -237,7 +251,11 @@ pub fn load(named: &[Named], checks: Option<InForce>) -> Result<(Vec<Repo>, Chec
             } => {
                 let sha = resolve(checkout, rev)?;
                 let loaded = crate::conventions::load(checkout, &sha, conventions.as_deref())?;
-                let checks = crate::checks::at_revision(checkout, &sha)?.map(|(c, _)| c);
+                let checks = if own {
+                    crate::checks::at_revision(checkout, &sha)?.map(|(c, _)| c)
+                } else {
+                    None
+                };
                 pending.push((i, checkout, loaded));
                 (sha, Graph::default(), checks)
             }
@@ -254,21 +272,43 @@ pub fn load(named: &[Named], checks: Option<InForce>) -> Result<(Vec<Repo>, Chec
             evidence: None,
         });
     }
-    let checks = checks.map(|f| f(&repos)).transpose()?.unwrap_or_default();
+    let mut checks = match mode {
+        Load::Links => Checks::default(),
+        Load::Check { file } | Load::Evidence { file, .. } => {
+            crate::flows::checks_of(file, &repos)?
+        }
+    };
+    if let Load::Evidence {
+        accept: Some(id), ..
+    } = mode
+    {
+        checks.accepts.retain(|a| a.id == id);
+        let Some(entry) = checks.accepts.first() else {
+            bail!("no accept entry of the checks has the id {id:?}");
+        };
+        if entry.evidence.is_empty() {
+            bail!(
+                "{} carries no evidence; add `evidence = {{ \"<selector>\" = \"\" }}` to it",
+                entry.at
+            );
+        }
+        checks.accepts.truncate(1);
+    }
     let wanted = crate::evidence::wanted(&checks, repos.first().map(|r| r.name.as_str()));
     for (i, checkout, loaded) in pending {
         let r = &mut repos[i];
         let selectors: Vec<_> = wanted.get(&r.name).into_iter().flatten().cloned().collect();
+        eprintln!("{}: conventions {}", r.name, loaded.describe());
+        let mut files = GraphFiles::default();
         let (g, digests) = graph_with(
             checkout,
             &r.revision,
             MAX_FILE_BYTES,
             threads(),
             &loaded.conv,
-            &mut GraphFiles::default(),
+            (!matches!(mode, Load::Evidence { .. })).then_some(&mut files),
             &selectors,
         )?;
-        eprintln!("{}: conventions {}", r.name, loaded.describe());
         r.g = g;
         r.evidence = Some(digests);
     }

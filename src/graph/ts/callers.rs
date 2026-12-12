@@ -2,9 +2,9 @@
 //! digest (see [`Ctx::references`]).
 
 use super::{
-    AUTO_IMPORTS, Binding, Ctx, Declared, Export, F, Field, Module, TYPE_LEVEL, Target, bases,
-    declaring, kids, lines, marked_type, module_bindings, normalize, resolve, type_only, unquote,
-    unquote_name,
+    AUTO_IMPORTS, Binding, Ctx, Declared, Export, F, Field, ImportScope, Module, TYPE_LEVEL,
+    Target, bases, declaring, kids, lines, marked_type, module_bindings, normalize, resolve,
+    type_only, unquote, unquote_name,
 };
 use crate::graph::config::is_below;
 use crate::graph::{
@@ -86,7 +86,7 @@ impl Why {
 /// What a module's import and export statements and its loads say, read once per module before
 /// the search, since it does not depend on the function.
 #[derive(Default)]
-struct Head<'m> {
+pub(super) struct Head<'m> {
     /// Default and named imports from modules: the local name, the module and the name imported
     /// (`default` for a default import).
     named: Vec<(&'m str, usize, String)>,
@@ -278,9 +278,8 @@ struct Verdict {
 
 impl<'m> Ctx<'m> {
     /// For each `(module path, function)` of `wanted`, the records its `callers:` digest is taken
-    /// over, or why the pair names no function. `paths` are the revision's tracked paths,
-    /// `tsconfigs` what its tsconfig files say about module specifiers, and `grep` searches the
-    /// files the evidence does not parse.
+    /// over, or why the pair names no function. `grep` searches the files the evidence does not
+    /// parse.
     ///
     /// The function is what the module exports under the name, followed through re-exports, else
     /// its own top-level declaration of it: a function declaration or a `const` bound to an
@@ -322,22 +321,12 @@ impl<'m> Ctx<'m> {
     /// a module whose syntax errors mention the function, one that spells an identifier with an
     /// escape and a pinned one with a loader leak as well. Computed member access (`m[k]`) is no
     /// use it reads.
-    pub fn references(
-        &self,
-        wanted: &[(&str, &str)],
-        paths: &[String],
-        tsconfigs: &TsConfigs,
-        grep: Grep,
-    ) -> anyhow::Result<Found> {
-        let tracked: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
-        let heads: Vec<Head<'m>> = (0..self.mods.len())
-            .map(|m| self.head(m, &tracked, tsconfigs))
-            .collect();
+    pub fn references(&self, wanted: &[(&str, &str)], grep: Grep) -> anyhow::Result<Found> {
         let mut out = Found::new();
         for &(path, function) in wanted {
             let key = (path.to_string(), function.to_string());
             let found = match self.function_named(path, function) {
-                Ok(target) => Ok(Search::new(self, &heads, target).run(grep)?),
+                Ok(target) => Ok(Search::new(self, target).run(grep)?),
                 Err(why) => Err(why),
             };
             out.insert(key, found);
@@ -467,14 +456,15 @@ impl<'m> Ctx<'m> {
             self.exported_names(s, seen, out);
         }
     }
+}
 
-    /// What module `m`'s statements and loads say (see [`Head`]); `tracked` holds the revision's
-    /// tracked paths and `tsconfigs` what its tsconfig files say about module specifiers.
-    fn head(&self, m: usize, tracked: &BTreeSet<&str>, tsconfigs: &TsConfigs) -> Head<'m> {
+impl<'m> ImportScope<'_, 'm> {
+    /// What module `m`'s statements and loads say, borrowing only its source text so the
+    /// indexing tree can be dropped before the search.
+    pub(super) fn head(&self, m: usize, root: TsNode, tsconfigs: &TsConfigs) -> Head<'m> {
         let module = &self.mods[m];
         let src = module.src;
-        let text = |n: TsNode<'m>| &src[n.byte_range()];
-        let root = module.tree().root_node();
+        let text = |n: TsNode| &src[n.byte_range()];
         let mut h = Head::default();
         if root.has_error() {
             errors(root, src, &mut h.errors);
@@ -539,7 +529,7 @@ impl<'m> Ctx<'m> {
                 }
                 continue;
             }
-            match self.lead(m, &spec, tracked, tsconfigs) {
+            match self.lead(m, &spec, tsconfigs) {
                 // The graph's export reader takes no base URL, so a re-export through one is a
                 // way the resolver cannot follow.
                 Lead::Module(t, base) if !(base && reexport) => {
@@ -574,10 +564,10 @@ impl<'m> Ctx<'m> {
             return h;
         }
         let same = |a: Option<TsNode>, b: TsNode| a.is_some_and(|x| x.id() == b.id());
-        let load = |h: &mut Head<'m>, arg: Option<TsNode<'m>>, whole: TsNode<'m>| {
+        let load = |h: &mut Head<'m>, arg: Option<TsNode>, whole: TsNode| {
             let Some(arg) = arg else { return };
             let to = if arg.kind() == "string" {
-                match self.lead(m, &cooked(src, arg), tracked, tsconfigs) {
+                match self.lead(m, &cooked(src, arg), tsconfigs) {
                     Lead::Module(t, _) => To::Module(t),
                     Lead::Files(files) => To::Files(files),
                     Lead::Nothing => return,
@@ -640,22 +630,16 @@ impl<'m> Ctx<'m> {
         h
     }
 
-    /// The module specifier `spec` in module `m` names, within the repository.
-    fn resolve_spec(&self, m: usize, spec: &str) -> Option<usize> {
-        self.resolve_module(m, spec.split('?').next().unwrap_or_default())
-    }
-
-    /// Where the specifier `spec` in module `m` leads (see [`Lead`]); `tracked` holds the
-    /// revision's tracked paths and `tsconfigs` what its tsconfig files say about specifiers.
-    fn lead(&self, m: usize, spec: &str, tracked: &BTreeSet<&str>, tsconfigs: &TsConfigs) -> Lead {
-        if let Some(t) = self.resolve_spec(m, spec) {
-            return Lead::Module(t, false);
-        }
+    /// Where the specifier `spec` in module `m` leads (see [`Lead`]).
+    fn lead(&self, m: usize, spec: &str, tsconfigs: &TsConfigs) -> Lead {
         let spec = spec.split('?').next().unwrap_or_default();
         let Some(b) = bases(self.packages, &self.mods[m].path, spec) else {
-            return self.bare(m, spec, tracked, tsconfigs);
+            return self.bare(m, spec, tsconfigs);
         };
-        let files = files_at(&b.paths, tracked);
+        if let Some(t) = resolve(self.by_path, &b.paths) {
+            return Lead::Module(t, false);
+        }
+        let files = files_at(&b.paths, self.tracked);
         if !files.is_empty() {
             Lead::Files(files)
         } else if b.paths.is_empty() {
@@ -671,7 +655,7 @@ impl<'m> Ctx<'m> {
     /// a tsconfig file above `m`; else nothing for a package a tracked `package.json` declares
     /// and a Node builtin; else it is unresolved, as is one that looks like a project alias or
     /// names more than one module or both modules and files.
-    fn bare(&self, m: usize, spec: &str, tracked: &BTreeSet<&str>, tsconfigs: &TsConfigs) -> Lead {
+    fn bare(&self, m: usize, spec: &str, tsconfigs: &TsConfigs) -> Lead {
         if alias_like(spec, &tsconfigs.aliases) || spec.starts_with('/') {
             return Lead::Unresolved;
         }
@@ -686,12 +670,12 @@ impl<'m> Ctx<'m> {
                 continue;
             };
             let at = [at];
-            match resolve(&self.by_path, &at) {
+            match resolve(self.by_path, &at) {
                 Some(t) => {
                     modules.insert(t);
                 }
                 None => {
-                    for f in files_at(&at, tracked) {
+                    for f in files_at(&at, self.tracked) {
                         if !files.contains(&f) {
                             files.push(f);
                         }
@@ -767,7 +751,7 @@ fn alias_like(spec: &str, aliases: &[String]) -> bool {
 /// declaration or an assignment binds binds its name as `*`, or each name a destructuring takes
 /// out of it with the property it reads; a rest or nested pattern, or any use but dropping,
 /// calling or reading a member, lets the value escape. `import x = require()` binds `x`.
-fn load_bindings<'t>(src: &'t str, call: TsNode<'t>) -> (Vec<(&'t str, String)>, bool) {
+fn load_bindings<'t>(src: &'t str, call: TsNode) -> (Vec<(&'t str, String)>, bool) {
     let text = |n: TsNode| &src[n.byte_range()];
     let same = |a: Option<TsNode>, b: TsNode| a.is_some_and(|x| x.id() == b.id());
     if call.kind() == "import_require_clause" {
@@ -803,7 +787,7 @@ fn load_bindings<'t>(src: &'t str, call: TsNode<'t>) -> (Vec<(&'t str, String)>,
 }
 
 /// What pattern `n`, which a load's value is bound or assigned to, binds (see [`load_bindings`]).
-fn pattern_bindings<'t>(src: &'t str, n: Option<TsNode<'t>>) -> (Vec<(&'t str, String)>, bool) {
+fn pattern_bindings<'t>(src: &'t str, n: Option<TsNode>) -> (Vec<(&'t str, String)>, bool) {
     let text = |n: TsNode| &src[n.byte_range()];
     match n {
         Some(n) if n.kind() == "identifier" => (vec![(text(n), "*".into())], false),
@@ -894,7 +878,6 @@ fn commonjs(m: &Module) -> bool {
 /// The search for the candidates of one function (see [`Ctx::references`]).
 struct Search<'c, 'm> {
     cx: &'c Ctx<'m>,
-    heads: &'c [Head<'m>],
     target: Declared,
     /// The names modules export the function under, `default` aside: a whole-word mention of one
     /// makes a module that cannot be followed a candidate.
@@ -916,7 +899,7 @@ struct Search<'c, 'm> {
 }
 
 impl<'c, 'm> Search<'c, 'm> {
-    fn new(cx: &'c Ctx<'m>, heads: &'c [Head<'m>], target: Declared) -> Self {
+    fn new(cx: &'c Ctx<'m>, target: Declared) -> Self {
         let n = cx.mods.len();
         let mut autos: HashMap<&'m str, Vec<usize>> = HashMap::new();
         let mut auto_names: HashMap<&'m str, BTreeSet<String>> = HashMap::new();
@@ -934,7 +917,6 @@ impl<'c, 'm> Search<'c, 'm> {
         let stems = BTreeSet::from([stem(&cx.mods[target.0].path)]);
         Self {
             cx,
-            heads,
             target,
             names,
             stems,
@@ -1045,7 +1027,7 @@ impl<'c, 'm> Search<'c, 'm> {
     /// [`Ctx::references`]): a name it is exported under as a whole word, or one of the stems in
     /// a specifier the module cannot follow or quoted in a syntax error.
     fn mentioned(&self, m: usize, text: &str) -> bool {
-        let h = &self.heads[m];
+        let h = &self.cx.heads[m];
         let src = self.cx.mods[m].src;
         self.names.iter().any(|w| has_word(text, w))
             || h.ways
@@ -1076,7 +1058,7 @@ impl<'c, 'm> Search<'c, 'm> {
     /// function or from a module that leaks it and it mentions such a name, or it has a way to
     /// the function only a mention shows and mentions one of the words.
     fn reaches(&mut self, m: usize) -> bool {
-        let h = &self.heads[m];
+        let h = &self.cx.heads[m];
         let leaks = |t: usize| self.leak[t] != Leak::No;
         if self.cx.imports[m].iter().any(|i| match i.to {
             Target::Module(t) => leaks(t),
@@ -1155,7 +1137,7 @@ impl<'c, 'm> Search<'c, 'm> {
                 let r = e.stars.iter().fold(Reach::Nothing, |acc, &s| {
                     acc.join(self.follow_in(s, n, seen))
                 });
-                if r == Reach::Nothing && self.heads[t].open && self.names.contains(n) {
+                if r == Reach::Nothing && self.cx.heads[t].open && self.names.contains(n) {
                     Reach::Uncertain
                 } else {
                     r
@@ -1196,7 +1178,7 @@ impl<'c, 'm> Search<'c, 'm> {
     /// and its settled statements: a name it is exported under as a whole word, or one of the
     /// stems in a specifier it cannot follow.
     fn mentions_outside(&self, m: usize, quiet: &[Range<usize>]) -> bool {
-        let h = &self.heads[m];
+        let h = &self.cx.heads[m];
         let src = self.cx.mods[m].src;
         let mut bytes = src.as_bytes().to_vec();
         let body = self.bodies.get(&m);
@@ -1236,7 +1218,7 @@ impl<'c, 'm> Search<'c, 'm> {
 
     /// What candidate `m` contributes with what is known so far.
     fn verdict(&self, m: usize) -> Verdict {
-        let h = &self.heads[m];
+        let h = &self.cx.heads[m];
         let src = self.cx.mods[m].src;
         let opaque = |why| Verdict {
             calls: Vec::new(),
@@ -1501,7 +1483,7 @@ impl<'c, 'm> Search<'c, 'm> {
         let module = &self.cx.mods[m];
         let src = module.src;
         let text = |n: TsNode| &src[n.byte_range()];
-        let h = &self.heads[m];
+        let h = &self.cx.heads[m];
         let mut wanted: HashSet<&str> = HashSet::new();
         wanted.extend(h.named.iter().map(|(l, ..)| *l));
         wanted.extend(h.namespaces.iter().map(|(l, _)| *l));

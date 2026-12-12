@@ -26,7 +26,7 @@ use tree_sitter::{Language, Parser, Tree};
 
 /// Rules and what they extract; recorded in the snapshot with the graph, beside the conventions
 /// they were given.
-pub const DESCRIPTION: &str = "interface graph v10 (calls matched as h3/radix3 route; repository conventions \
+pub const DESCRIPTION: &str = "interface graph v11 (calls matched as h3/radix3 route; repository conventions \
 from .sightline.toml; unresolved sites with their enclosing function and candidate routes, an \
 invocation whose app id is not a literal with those its path reaches in any service): route.nitro, route.reexport, invoke.client, invoke.dapr-header, invoke.dapr-url, \
 invoke.wrapper (up to three hops), http.client, operation.define, operation.route, acl.callers, keys.trust, \
@@ -273,27 +273,30 @@ impl Graph {
     /// Sorts edges and unresolved sites by citation and drops exact duplicates, so the stored
     /// graph does not depend on extraction order.
     fn finish(&mut self) {
-        let key = |e: &Edge| {
-            (
-                e.cite.clone(),
-                e.kind.clone(),
-                self.nodes[e.src].key.clone(),
-                self.nodes[e.dst].key.clone(),
-                e.rule.clone(),
-            )
+        let edge_order = |a: &Edge, b: &Edge| {
+            a.cite
+                .cmp(&b.cite)
+                .then_with(|| a.kind.cmp(&b.kind))
+                .then_with(|| self.nodes[a.src].key.cmp(&self.nodes[b.src].key))
+                .then_with(|| self.nodes[a.dst].key.cmp(&self.nodes[b.dst].key))
+                .then_with(|| a.rule.cmp(&b.rule))
         };
-        let mut edges: Vec<(_, Edge)> = std::mem::take(&mut self.edges)
-            .into_iter()
-            .map(|e| (key(&e), e))
-            .collect();
-        edges.sort_by(|a, b| a.0.cmp(&b.0));
-        edges.dedup_by(|a, b| a.0 == b.0);
-        self.edges = edges.into_iter().map(|(_, e)| e).collect();
-        self.unresolved
-            .sort_by(|a, b| (&a.cite, &a.rule, &a.reason).cmp(&(&b.cite, &b.rule, &b.reason)));
+        self.edges.sort_by(edge_order);
+        self.edges.dedup_by(|a, b| edge_order(a, b).is_eq());
+        let site_order = |a: &Unresolved, b: &Unresolved| {
+            a.cite
+                .cmp(&b.cite)
+                .then_with(|| a.rule.cmp(&b.rule))
+                .then_with(|| a.reason.cmp(&b.reason))
+                .then_with(|| a.detail.cmp(&b.detail))
+                .then_with(|| a.caller.cmp(&b.caller))
+                .then_with(|| a.callee.cmp(&b.callee))
+                .then_with(|| a.scope.cmp(&b.scope))
+        };
+        self.unresolved.sort_by(site_order);
         // Sites alike that may reach different routes are one site whose routes are not known.
         self.unresolved.dedup_by(|a, b| {
-            let same = (&a.cite, &a.rule, &a.reason) == (&b.cite, &b.rule, &b.reason);
+            let same = site_order(a, b).is_eq();
             if same && a.candidates != b.candidates {
                 b.candidates = None;
             }
@@ -839,9 +842,15 @@ pub fn references(
     let mut all = ts::modules(&files);
     all.extend(ts::evidence_modules(beyond.files));
     all.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut cx = ts::Ctx::new(&packages, &all, conv, threads, true);
+    let mut cx = ts::Ctx::new(
+        &packages,
+        &all,
+        conv,
+        threads,
+        Some((paths, beyond.tsconfigs)),
+    );
     cx.read_imports(&mut Graph::default(), paths, threads);
-    cx.references(callers, paths, beyond.tsconfigs, grep)
+    cx.references(callers, grep)
 }
 
 /// Extracts the graph from the tracked `paths` of a revision (all regular blobs, for existence
@@ -861,7 +870,7 @@ pub fn extract(
         files.iter().map(|&f| (f.path.as_str(), f)).collect();
     let packages = config::packages(paths, &by_path, conv);
     let mods = ts::modules(&files);
-    let mut cx = ts::Ctx::new(&packages, &mods, conv, threads, false);
+    let mut cx = ts::Ctx::new(&packages, &mods, conv, threads, None);
     cx.read_imports(&mut g, paths, threads);
     cx.route_nodes(&mut g, paths);
     cx.reexports(&mut g);

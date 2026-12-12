@@ -1,11 +1,27 @@
 use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 #[cfg(feature = "full")]
 use std::fs;
 #[cfg(feature = "full")]
 use std::io::{BufRead, BufReader, Write};
 #[cfg(feature = "full")]
 use std::path::Path;
+
+/// Hash ordered fields with length prefixes so field boundaries are unambiguous.
+pub fn fields_digest<'a>(fields: impl Iterator<Item = &'a str>) -> String {
+    let mut hash = Sha256::new();
+    for field in fields {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    let mut hex = String::with_capacity(64);
+    for byte in hash.finalize() {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
 
 /// What a subcommand accepts; anything else is rejected before the command does any work.
 pub struct Spec {

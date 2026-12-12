@@ -109,43 +109,37 @@ pub fn tracked_blobs(
         if !regular {
             continue;
         }
-        if let Ok(path) = std::str::from_utf8(path_bytes) {
-            all.push(path.to_string());
-        }
         let size = size.parse::<u64>()?;
+        let corpus = |p: &str| size <= max_bytes && filter.is_some_and(|f| f(p));
+        let Ok(path) = std::str::from_utf8(path_bytes) else {
+            if corpus(&String::from_utf8_lossy(path_bytes)) {
+                skipped.push(path_bytes.escape_ascii().to_string());
+            }
+            continue;
+        };
+        all.push(path.to_string());
         // The graph reads its specifications, allow lists and route tables, such as a large
         // OpenAPI document, up to a limit of its own; source code keeps the corpus limit, since
         // parsing it takes far more memory than its size. Of the YAML files the `gateway-api`
         // preset alone would read, only those with an `HTTPRoute` are read.
-        let graph_file = |p: &str| {
-            graph::wants(p, conv, |q| httproutes.contains(q))
-                && size
-                    <= if graph::is_document(p) {
-                        GRAPH_MAX_FILE_BYTES
-                    } else {
-                        max_bytes
-                    }
+        let indexed = corpus(path);
+        let limit = if graph::is_document(path) {
+            GRAPH_MAX_FILE_BYTES
+        } else {
+            max_bytes
         };
+        let read =
+            indexed || (size <= limit && graph::wants(path, conv, |q| httproutes.contains(q)));
         // A contract file is paired by its blob id alone, whatever its size.
-        let contract =
-            |p: &str| graph::wanted(p, conv) && graph::config::contract_root(p, conv).is_some();
-        let corpus = |p: &str| size <= max_bytes && filter.is_some_and(|f| f(p));
-        match std::str::from_utf8(path_bytes) {
-            Ok(path) if corpus(path) || graph_file(path) || contract(path) => {
-                let indexed = corpus(path);
-                blobs.push(Blob {
-                    oid: oid.to_string(),
-                    path: path.to_string(),
-                    #[cfg(feature = "full")]
-                    indexed,
-                    read: indexed || graph_file(path),
-                })
-            }
-            Ok(_) => {}
-            Err(_) if corpus(&String::from_utf8_lossy(path_bytes)) => {
-                skipped.push(path_bytes.escape_ascii().to_string());
-            }
-            Err(_) => {}
+        if read || (graph::config::contract_root(path, conv).is_some() && graph::wanted(path, conv))
+        {
+            blobs.push(Blob {
+                oid: oid.to_string(),
+                path: path.to_string(),
+                #[cfg(feature = "full")]
+                indexed,
+                read,
+            });
         }
     }
     Ok((blobs, all, skipped))
@@ -158,6 +152,9 @@ fn text_of(bytes: Vec<u8>) -> String {
 
 /// Contents of `blobs`, read through one `git cat-file --batch` process.
 pub fn read_blobs<B: Borrow<Blob>>(repo: &str, blobs: &[B]) -> Result<Vec<Vec<u8>>> {
+    if blobs.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut child = Command::new("git")
         .arg("-C")
         .arg(repo)
@@ -235,7 +232,7 @@ pub fn graph_of(
         max_file,
         threads,
         &loaded.conv,
-        &mut GraphFiles::default(),
+        Some(&mut GraphFiles::default()),
         &[],
     )?;
     Ok((sha, g, loaded))
@@ -248,6 +245,7 @@ pub struct GraphFiles(HashMap<String, graph::SourceFile>);
 
 /// The interface graph of the revision `sha` of `repo`, extracted with the conventions `conv`,
 /// and the digests of the evidence `selectors` at the revision (see [`crate::evidence`]).
+/// With no graph requested (`kept` is `None`), compute only the evidence digests.
 /// Files in `kept` that this revision reads as they are, by blob id, are not read again, nor
 /// parsed again if they are Go files; the others are dropped before this revision's are read,
 /// so `kept` holds no more than one revision's files, which it keeps for the next.
@@ -257,14 +255,25 @@ pub fn graph_with(
     max_file: u64,
     threads: usize,
     conv: &conventions::Conventions,
-    kept: &mut GraphFiles,
+    kept: Option<&mut GraphFiles>,
     selectors: &[Selector],
 ) -> Result<(graph::Graph, Digests)> {
-    let (blobs, all_paths, _) = tracked_blobs(repo, sha, max_file, conv, None)?;
-    let blobs: Vec<Blob> = blobs
-        .into_iter()
-        .filter(|b| graph::wanted(&b.path, conv))
+    let callers: Vec<(&str, &str)> = selectors
+        .iter()
+        .filter_map(|s| match s {
+            Selector::Callers(module, function) => Some((module.as_str(), function.as_str())),
+            Selector::File(_) => None,
+        })
         .collect();
+    let build_graph = kept.is_some();
+    if !build_graph && callers.is_empty() {
+        let digests = crate::evidence::digests(repo, sha, selectors, &graph::Found::new())?;
+        return Ok((graph::Graph::default(), digests));
+    }
+    let mut scratch = GraphFiles::default();
+    let kept = kept.unwrap_or(&mut scratch);
+    // With no corpus filter, tracked_blobs selects only graph inputs.
+    let (blobs, all_paths, _) = tracked_blobs(repo, sha, max_file, conv, None)?;
     let wanted: HashMap<&str, &Blob> = blobs.iter().map(|b| (b.path.as_str(), b)).collect();
     kept.0.retain(|path, f| {
         wanted
@@ -283,14 +292,11 @@ pub fn graph_with(
         );
     }
     let files: Vec<&graph::SourceFile> = blobs.iter().map(|b| &kept.0[&b.path]).collect();
-    let g = graph::extract(&all_paths, &files, threads, conv);
-    let callers: Vec<(&str, &str)> = selectors
-        .iter()
-        .filter_map(|s| match s {
-            Selector::Callers(module, function) => Some((module.as_str(), function.as_str())),
-            Selector::File(_) => None,
-        })
-        .collect();
+    let g = if build_graph {
+        graph::extract(&all_paths, &files, threads, conv)
+    } else {
+        graph::Graph::default()
+    };
     // `callers:` evidence alone reads the script files the graph does not, and searches the
     // others by word.
     let found = if callers.is_empty() {

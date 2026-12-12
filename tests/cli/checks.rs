@@ -386,6 +386,35 @@ export const relay = {
 }
 
 #[test]
+fn transitive_rules_follow_commands_and_code_using_client_operations() {
+    let tmp = TempDir::new("checks-commands");
+    let (client, server) = (tmp.path("client"), tmp.path("server"));
+    graph::cli(&client);
+    graph::platform(&server);
+    write(
+        &client,
+        ".sightline-checks.toml",
+        r#"[[rules]]
+id = "no-orders"
+kind = "forbid"
+from = ["client:op:order fetch", "client:file:pkg/commands/show.go"]
+to = ["server:service:orders"]
+reach = "flows"
+"#,
+    );
+    commit_all(&client, "restrict client flows");
+    let (_, r) = report(&["--repo", &p(&client), "--repo", &p(&server)]);
+    let ids = listed(&r, "rules", "items");
+    for start in ["command:order fetch", "module:pkg/commands/show.go"] {
+        assert!(
+            ids.iter()
+                .any(|id| id.contains(&format!(":client:{start}->server:route:"))),
+            "{ids:?}"
+        );
+    }
+}
+
+#[test]
 fn a_flows_rule_catches_a_two_hop_chain_across_repositories_that_a_direct_rule_does_not() {
     let tmp = TempDir::new("checks-flows");
     let (front, back) = front_and_back(&tmp);
@@ -841,6 +870,85 @@ fn an_allowance_an_unknown_callee_may_explain_is_unproven_and_does_not_fail() {
         "unproven"
     );
     assert_eq!(listed(&r, "unresolved", "accepted"), [site.as_str()]);
+}
+
+#[test]
+fn removing_the_last_possible_call_makes_an_unused_allowance_a_new_violation() {
+    let tmp = TempDir::new("checks-escalation");
+    let repo = tmp.path("shop");
+    let base = unknown_callee(&repo, CONVENTIONS);
+    let baseline = tmp.path("base.json");
+    let (_, r) = report(&["--repo", &p(&repo)]);
+    std::fs::write(&baseline, r.to_string()).unwrap();
+    write(&repo, "services/plaza/routes/dyn.get.ts", HANDLER);
+    let head = commit_all(&repo, "remove the call");
+    let (code, r) = report(&["--repo", &p(&repo), "--baseline", &p(&baseline)]);
+    let (diff_code, d) = diff_checks::diff(&repo, &base, &head);
+    assert_eq!((code, diff_code), (1, 1));
+    assert_eq!(
+        r["allowances_without_call"]["items"][0]["status"],
+        "violation"
+    );
+    assert_eq!(d["new_findings"], 1);
+}
+
+#[test]
+fn cycles_do_not_mix_namesake_services_in_different_repositories() {
+    let tmp = TempDir::new("checks-cycle-scope");
+    let (one, two) = (tmp.path("one"), tmp.path("two"));
+    for repo in [&one, &two] {
+        init(repo, CONVENTIONS);
+        service(repo, "plaza");
+        service(repo, "vault");
+    }
+    write(
+        &one,
+        ".sightline-checks.toml",
+        r#"[[rules]]
+id = "local"
+kind = "acyclic"
+scope = ["one:service:**"]
+
+[[rules]]
+id = "all"
+kind = "acyclic"
+"#,
+    );
+    acl(&one, "vault", &["plaza"]);
+    acl(&two, "plaza", &["vault"]);
+    commit_all(&one, "forward");
+    commit_all(&two, "backward");
+    let rules = || {
+        let (_, r) = report(&["--repo", &p(&one), "--repo", &p(&two)]);
+        listed(&r, "rules", "items")
+    };
+    assert_eq!(rules(), Vec::<String>::new());
+    acl(&two, "vault", &["plaza"]);
+    commit_all(&two, "cycle in the second repository");
+    assert_eq!(rules(), ["rule:one/all:violation:two:plaza,two:vault"]);
+}
+
+#[test]
+fn an_allowed_service_in_one_repository_does_not_authorize_its_namesake() {
+    let tmp = TempDir::new("checks-namesake");
+    let (one, two) = (tmp.path("one"), tmp.path("two"));
+    unknown_callee(&one, CONVENTIONS);
+    unknown_callee(&two, CONVENTIONS);
+    write(
+        &one,
+        ".sightline-checks.toml",
+        r#"[[rules]]
+id = "only-one"
+kind = "only"
+allow = ["one:service:plaza"]
+to = ["service:ledger"]
+"#,
+    );
+    commit_all(&one, "allow only the first plaza");
+    let (_, r) = report(&["--repo", &p(&one), "--repo", &p(&two)]);
+    let items = r["rules"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{items:?}");
+    assert!(items.iter().all(|i| i["cites"][0]["repo"] == "two"));
 }
 
 #[test]

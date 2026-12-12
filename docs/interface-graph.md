@@ -85,6 +85,8 @@ If an accept entry names a finding but its [evidence](evidence.md) no longer mat
 
 An ACL allowance with no observed call has status `unproven` when an unresolved call site in the caller with an unknown callee could be that call. Because Sightline reports the unresolved site on its own, the allowance does not fail the check. When a site's candidate routes are all known, it can only satisfy allowances to services owning one of those routes or to services for which no loaded repository defines routes.
 
+The ID of an unused allowance includes its status. If the last possible call disappears, the resulting violation needs a new review even when the baseline included the earlier `unproven` finding.
+
 ### Baselines and exit codes
 
 Pass `--baseline <report.json>` with an earlier `flows --check --json` output to mark matching findings `baselined` and separate them from active findings. Sightline returns an error if none of the baseline's repository names match the current run.

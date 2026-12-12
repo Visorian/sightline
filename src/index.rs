@@ -260,16 +260,15 @@ pub fn run(raw: &[String]) -> Result<()> {
             continue;
         };
         n_files += 1;
-        let from = chunks.len();
         chunk_file(&b.path, &content, max_chars, overlap, &mut chunks);
         let lines: Vec<&str> = content.lines().collect();
-        for c in &chunks[from..] {
+        for c in chunks.drain(..) {
             rows.push(ChunkRow {
-                path: c.path.clone(),
+                path: c.path,
                 start_line: c.start_line,
                 end_line: c.end_line,
                 truncated: lines[c.start_line - 1..c.end_line].join("\n") != c.text,
-                text: c.text.clone(),
+                text: c.text,
             });
         }
     }
@@ -475,9 +474,22 @@ pub fn run(raw: &[String]) -> Result<()> {
                 format!("new space {s}")
             }
         };
+        // Move each vector on its last use. Only repeated windows need a copy.
+        let mut remaining = vec![0usize; distinct.len()];
+        for &i in &position {
+            remaining[i] += 1;
+        }
         let v = position
-            .iter()
-            .map(|&i| found[i].clone().context("an input has no vector"))
+            .into_iter()
+            .map(|i| {
+                remaining[i] -= 1;
+                if remaining[i] == 0 {
+                    found[i].take()
+                } else {
+                    found[i].clone()
+                }
+                .context("an input has no vector")
+            })
             .collect::<Result<Vec<_>>>()?;
         (
             v,
@@ -490,6 +502,7 @@ pub fn run(raw: &[String]) -> Result<()> {
             ),
         )
     };
+    drop(inputs);
     meta.dims = vectors.first().map_or(0, Vec::len);
     let lexical: Vec<String> = rows
         .iter()

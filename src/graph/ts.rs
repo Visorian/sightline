@@ -26,8 +26,8 @@
 use super::config::{Mapped, Package, Packages};
 use super::router::{Piece, Router, nitro_handlers};
 use super::{
-    Candidates, Cite, Graph, METHODS, Node, Seg, SourceFile, all_of, is_test, line_count, render,
-    render_pieces,
+    Candidates, Cite, Graph, METHODS, Node, Seg, SourceFile, TsConfigs, all_of, is_test,
+    line_count, render, render_pieces,
 };
 use crate::conventions::{Conventions, Preset};
 use std::cell::{OnceCell, RefCell};
@@ -454,6 +454,8 @@ pub struct Ctx<'m> {
     imports: Vec<Vec<Import>>,
     /// What each module exports by name, in module order (see `index`).
     exports: Vec<Exports>,
+    /// Import bindings and loads by module, only for `callers:` evidence.
+    heads: Vec<callers::Head<'m>>,
     /// Calls in route modules by the declaration their callee resolves to, read once (see
     /// `calls_by_declaration`).
     by_declaration: OnceCell<HashMap<Declared, Vec<At<'m>>>>,
@@ -505,15 +507,17 @@ struct Indexed<'m> {
     auto: Vec<(String, String)>,
 }
 
-/// The index entries of module `m`, read in one walk of its tree from `root`.
+/// The index entries of module `m`, read in one walk of its tree from `root`. Only graph
+/// extraction needs calls. Evidence and auto-import discovery only need assignments.
 fn index_module<'m>(
     packages: &Packages,
     m: usize,
     module: &Module<'m>,
     root: TsNode,
+    calls: bool,
 ) -> Indexed<'m> {
     let mut found = Vec::new();
-    all_of(root, INDEXED, &mut found);
+    all_of(root, if calls { INDEXED } else { ASSIGNMENTS }, &mut found);
     let mut out = Indexed {
         assigned: HashSet::new(),
         calls: Vec::new(),
@@ -567,6 +571,7 @@ struct Read<'m> {
     exports: Exports,
     imports: Vec<Pending>,
     builds_url: bool,
+    head: Option<callers::Head<'m>>,
 }
 
 /// Whether a rule reads the tree of `module` after indexing, whatever the other modules hold:
@@ -612,15 +617,14 @@ fn auto_package<'p>(packages: &'p Packages, path: &str) -> Option<&'p Package> {
 }
 
 impl<'m> Ctx<'m> {
-    /// The context of `mods`, indexed on up to `threads` threads. With `keep_trees` every
-    /// module keeps the tree it was indexed from, for a reader that visits them all (see
-    /// [`Ctx::references`]).
+    /// The context of `mods`, indexed on up to `threads` threads. For `callers:` evidence,
+    /// resolve each module's bindings against the tracked paths and tsconfig files.
     pub fn new(
         packages: &'m Packages,
         mods: &'m [Module<'m>],
         conv: &'m Conventions,
         threads: usize,
-        keep_trees: bool,
+        evidence: Option<(&[String], &TsConfigs)>,
     ) -> Self {
         let mut cx = Ctx {
             mods,
@@ -646,11 +650,12 @@ impl<'m> Ctx<'m> {
             pending: Vec::new(),
             imports: Vec::new(),
             exports: Vec::new(),
+            heads: Vec::new(),
             by_declaration: OnceCell::new(),
             route_modules: OnceCell::new(),
             auto_declared: OnceCell::new(),
         };
-        cx.index(threads, keep_trees);
+        cx.index(threads, evidence);
         cx
     }
 
@@ -671,9 +676,9 @@ impl<'m> Ctx<'m> {
     /// entries, added in module order, what they export, and what they import, which
     /// `read_imports` resolves once every module's exports are read. The utils modules are
     /// parsed once before, since every module's references to auto-imports depend on the names
-    /// they declare. A module's tree is dropped once read, unless `keep_trees` or a rule reads
+    /// they declare. A module's tree is dropped once read, unless a graph rule reads
     /// it again for certain (see `read_again`).
-    fn index(&mut self, threads: usize, keep_trees: bool) {
+    fn index(&mut self, threads: usize, evidence: Option<(&[String], &TsConfigs)>) {
         let (mods, packages, conv) = (self.mods, self.packages, self.conv);
         let utils: Vec<usize> = (0..mods.len())
             .filter(|&m| auto_package(packages, &mods[m].path).is_some())
@@ -685,7 +690,7 @@ impl<'m> Ctx<'m> {
             Parsers::default,
             |parsers, _, &m| {
                 let tree = parsers.parse(&mods[m]);
-                index_module(packages, m, &mods[m], tree.root_node()).auto
+                index_module(packages, m, &mods[m], tree.root_node(), false).auto
             },
         );
         for (&m, names) in utils.iter().zip(declared) {
@@ -701,12 +706,15 @@ impl<'m> Ctx<'m> {
                     .insert(name.as_str(), *m);
             }
         }
+        let tracked = evidence.map_or_else(BTreeSet::new, |(paths, _)| {
+            paths.iter().map(String::as_str).collect()
+        });
         let scope = ImportScope {
             mods,
             by_path: &self.by_path,
             packages,
             auto: &auto,
-            tracked: &BTreeSet::new(),
+            tracked: &tracked,
             exports: &[],
         };
         let read = super::par_map(
@@ -717,11 +725,12 @@ impl<'m> Ctx<'m> {
             |parsers, m, module| {
                 let tree = parsers.parse(module);
                 let root = tree.root_node();
-                let ix = index_module(packages, m, module, root);
+                let ix = index_module(packages, m, module, root, evidence.is_none());
                 let exports = scope.exports_of(m, root, &ix.assigned);
                 let imports = scope.pending_imports(m, root);
-                let builds_url = builds_url(module.src, root);
-                if keep_trees || builds_url || read_again(packages, conv, module) {
+                let head = evidence.map(|(_, tsconfigs)| scope.head(m, root, tsconfigs));
+                let builds_url = evidence.is_none() && builds_url(module.src, root);
+                if evidence.is_none() && (builds_url || read_again(packages, conv, module)) {
                     module.tree.get_or_init(|| tree);
                 }
                 Read {
@@ -729,16 +738,21 @@ impl<'m> Ctx<'m> {
                     exports,
                     imports,
                     builds_url,
+                    head,
                 }
             },
         );
         for r in read {
+            self.exports.push(r.exports);
+            self.pending.push(r.imports);
+            if let Some(head) = r.head {
+                self.heads.push(head);
+                continue;
+            }
             self.assigned.push(r.ix.assigned);
             for (key, call) in r.ix.calls {
                 self.calls_by_name.entry(key).or_default().push(call);
             }
-            self.exports.push(r.exports);
-            self.pending.push(r.imports);
             self.builds_url.push(r.builds_url);
         }
     }
@@ -1687,7 +1701,7 @@ impl<'m> Ctx<'m> {
             };
             let module = &self.mods[m];
             for st in kids(module.tree().root_node()) {
-                if st.kind() != "export_statement" {
+                if st.kind() != "export_statement" || marked_type(st) {
                     continue;
                 }
                 let Some(source) = st.field(F::Source) else {
@@ -1697,8 +1711,11 @@ impl<'m> Ctx<'m> {
                 else {
                     continue;
                 };
-                let reexports_default = kids(clause).iter().any(|s| {
-                    s.field(F::Name).map(|x| &module.src[x.byte_range()]) == Some("default")
+                let reexports_default = kids(clause).into_iter().any(|s| {
+                    let name = |f| s.field(f).map(|x| &module.src[x.byte_range()]);
+                    !marked_type(s)
+                        && name(F::Name) == Some("default")
+                        && name(F::Alias).is_none_or(|a| a == "default")
                 });
                 if !reexports_default {
                     continue;
@@ -1974,14 +1991,14 @@ impl<'m> Ctx<'m> {
     fn default_source(&self, m: usize) -> Option<usize> {
         let module = &self.mods[m];
         kids(module.tree().root_node()).into_iter().find_map(|st| {
-            if st.kind() != "export_statement" {
+            if st.kind() != "export_statement" || marked_type(st) {
                 return None;
             }
             let source = st.field(F::Source)?;
             let clause = kids(st).into_iter().find(|k| k.kind() == "export_clause")?;
-            let default = kids(clause).iter().any(|s| {
+            let default = kids(clause).into_iter().any(|s| {
                 let name = |f| s.field(f).map(|x| &module.src[x.byte_range()]);
-                name(F::Alias).or(name(F::Name)) == Some("default")
+                !marked_type(s) && name(F::Alias).or(name(F::Name)) == Some("default")
             });
             default.then(|| self.resolve_module(m, &unquote(&module.src[source.byte_range()])))?
         })
@@ -2166,13 +2183,13 @@ impl<'m> Ctx<'m> {
             None => path.clone(),
         };
         let service = self.packages.service_of(&self.mods[at.m].path);
-        let segs = super::parse_template(&path);
+        let template = render(&super::parse_template(&path));
         let op = g.node(Node {
             kind: "operation".into(),
             key: self.defined_key(at.m, &name),
             service: service.clone(),
             method: Some(method.clone()),
-            path: Some(render(&segs)),
+            path: Some(template.clone()),
             name: Some(name.clone()),
             blob: None,
             cite: cite.clone(),
@@ -2185,18 +2202,15 @@ impl<'m> Ctx<'m> {
             .prop_at(&obj, first)
             .and_then(|t| t.at.n.parent())
             .map_or(cite.clone(), |p| self.cite(At { m: at.m, n: p }));
-        let routes = service
+        let exact: Vec<usize> = service
             .as_ref()
             .and_then(|s| self.routes.get(s))
-            .cloned()
-            .unwrap_or_default();
-        let exact: Vec<usize> = routes
-            .iter()
+            .into_iter()
+            .flatten()
             .copied()
             .filter(|&r| {
                 let n = &g.nodes[r];
-                n.method.as_deref() == Some(method.as_str())
-                    && n.path.as_deref() == Some(render(&segs).as_str())
+                n.method.as_deref() == Some(method.as_str()) && n.path.as_deref() == Some(&template)
             })
             .collect();
         match exact.as_slice() {
@@ -3343,6 +3357,9 @@ impl<'m> Ctx<'m> {
         ops: &HashMap<String, Vec<usize>>,
         requests: &[Request],
     ) {
+        if ops.is_empty() || requests.is_empty() {
+            return;
+        }
         // The repository's operation templates, matched as path templates are.
         let mut templates: Router<String> = Router::new();
         for &t in ops.values().flatten() {
@@ -3419,8 +3436,8 @@ impl<'m> Ctx<'m> {
 }
 
 /// What reading a module's exports and imports needs, shared by the threads that read them:
-/// `auto` while the trees are read (see `Ctx::index`), `tracked` and `exports` while the
-/// imports are resolved (see `Ctx::read_imports`).
+/// `auto` while the trees are read (see `Ctx::index`), `tracked` for evidence and import
+/// resolution, and `exports` while the imports are resolved (see `Ctx::read_imports`).
 struct ImportScope<'a, 'm> {
     mods: &'m [Module<'m>],
     by_path: &'a HashMap<&'m str, usize>,

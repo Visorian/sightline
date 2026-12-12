@@ -371,7 +371,8 @@ impl Inner {
             .map(|s| (s.name.clone(), s.dir.clone()))
             .collect();
         // A workspace without a graph of the current rules is left out, not the whole answer.
-        let (repos, notes) = flows::load_available(&workspaces);
+        let (repos, notes) =
+            flows::load_available(&workspaces, args.check && self.checks.is_none());
         if repos.is_empty() {
             bail!("no workspace has an interface graph: {}", notes.join("; "));
         }
@@ -418,7 +419,7 @@ fn tools() -> Vec<Tool> {
         .read_only(true)
         .destructive(false)
         .idempotent(true)
-        .open_world(false);
+        .open_world(true);
     let empty = Arc::new(JsonObject::new());
     vec![
         Tool::new(
@@ -460,7 +461,7 @@ fn tools() -> Vec<Tool> {
             empty,
         )
         .with_input_schema::<InterfacesArgs>()
-        .annotate(annotations),
+        .annotate(annotations.open_world(false)),
     ]
 }
 

@@ -208,6 +208,7 @@ pub fn extract(
         for op in ops {
             let full = format!("{}{}", prefix.as_deref().unwrap_or(""), op.path);
             let segs = parse_template(&full);
+            let template = render(&segs);
             let cite = Cite {
                 file: f.path.clone(),
                 start: op.start,
@@ -218,7 +219,7 @@ pub fn extract(
                 key: format!("operation:openapi:{}#{} {}", f.path, op.method, full),
                 service: service.clone(),
                 method: Some(op.method.clone()),
-                path: Some(render(&segs)),
+                path: Some(template.clone()),
                 name: op.id.clone(),
                 blob: None,
                 cite: cite.clone(),
@@ -245,7 +246,7 @@ pub fn extract(
                     match service
                         .as_ref()
                         .and_then(|s| routers.get(s))
-                        .map(|r| r.handle(&op.method, &render(&segs)))
+                        .map(|r| r.handle(&op.method, &template))
                     {
                         Some(Served::Handler(r)) => vec![r],
                         _ => Vec::new(),
@@ -254,7 +255,7 @@ pub fn extract(
                     let same: Vec<usize> = routes
                         .iter()
                         .copied()
-                        .filter(|&r| g.nodes[r].path.as_deref() == Some(render(&segs).as_str()))
+                        .filter(|&r| g.nodes[r].path.as_deref() == Some(&template))
                         .collect();
                     let own: Vec<usize> = same
                         .iter()

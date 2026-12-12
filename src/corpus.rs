@@ -161,10 +161,10 @@ pub fn run(raw: &[String]) -> Result<()> {
         .filter(|p| included(p, false, &conv))
     {
         let full = Path::new(repo).join(path);
-        let Ok(meta) = std::fs::metadata(&full) else {
+        let Ok(meta) = std::fs::symlink_metadata(&full) else {
             continue;
         };
-        if meta.len() > max_file {
+        if !meta.is_file() || meta.len() > max_file {
             continue;
         }
         let Ok(content) = std::fs::read_to_string(&full) else {

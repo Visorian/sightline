@@ -333,12 +333,9 @@ fn commit_all(repo: &Path, msg: &str) -> String {
 }
 
 /// Benchmark corpus and saved vectors for the fixture's clean HEAD, built by the harness.
-/// The fixture's symlink is dropped first: the harness reads the working tree and would follow
-/// it, while `index` skips it. Returns (revision, corpus dir, chunks.bin).
+/// Returns (revision, corpus dir, chunks.bin).
 fn saved_bench(tmp: &TempDir, repo: &Path, stub: &Stub) -> (String, PathBuf, PathBuf) {
-    fixture(repo);
-    git(repo, &["rm", "-q", "src/link.ts"]);
-    let rev = commit_all(repo, "drop symlink");
+    let rev = fixture(repo);
     let (corpus, emb) = (tmp.path("corpus"), tmp.path("emb"));
     let queries = tmp.path("queries.jsonl");
     std::fs::write(&queries, "").unwrap();
@@ -906,6 +903,74 @@ fn unknown_options_fail_before_any_side_effect_and_help_prints_usage() {
             .unwrap()
             .contains("sightline ask")
     );
+}
+
+#[test]
+#[cfg_attr(not(feature = "full"), ignore = "needs the full build")]
+fn lexical_evaluation_does_not_rank_unmatched_files() {
+    let tmp = TempDir::new("eval");
+    let queries = tmp.path("queries.jsonl");
+    std::fs::write(
+        tmp.path("chunks.jsonl"),
+        r#"{"id":0,"path":"a.txt","start_line":1,"end_line":1,"text":"invoices"}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &queries,
+        r#"{"id":"q","set":"test","text":"receipts","relevant":["a.txt"]}"#,
+    )
+    .unwrap();
+    let dir = tmp.0.to_str().unwrap();
+    let report = run(plain(&[
+        "eval",
+        "--corpus",
+        dir,
+        "--runs",
+        dir,
+        "--queries",
+        queries.to_str().unwrap(),
+    ]));
+    let report = String::from_utf8(report.stdout).unwrap();
+    let row = report
+        .lines()
+        .find(|line| line.starts_with("| bm25/raw"))
+        .unwrap();
+    let columns: Vec<_> = row.split('|').map(str::trim).collect();
+    assert_eq!((columns[2], columns[5]), ("0.000", "0.000"), "{row}");
+}
+
+#[test]
+#[cfg_attr(not(feature = "full"), ignore = "needs the full build")]
+fn embed_resumes_only_batches_with_the_same_input() {
+    let tmp = TempDir::new("embed-resume");
+    let stub = Stub::start();
+    let queries = tmp.path("queries.jsonl");
+    let embed = |text: &str| {
+        let query = serde_json::json!({"id":"q", "set":"test", "text":text, "relevant":[]});
+        std::fs::write(&queries, query.to_string()).unwrap();
+        let dir = tmp.0.to_str().unwrap();
+        run(sightline(
+            &[
+                "embed",
+                "--corpus",
+                dir,
+                "--skip-chunks",
+                "1",
+                "--queries",
+                queries.to_str().unwrap(),
+                "--label",
+                "trial",
+                "--out",
+                dir,
+            ],
+            &stub,
+        ));
+    };
+    embed("invoices");
+    embed("invoices");
+    embed("receipts");
+    assert_eq!(stub.total_requests(), 2);
+    assert_eq!(stub.requests_since(1)[0].0, ["receipts"]);
 }
 
 #[test]

@@ -57,7 +57,7 @@ Calls are hashed by argument shape rather than raw text:
 - Literals hash by value. `'a'`, `"a"`, and `` `a` `` produce the same value, `10` and `0xa` produce the same value, and array holes count by position.
 - Template strings preserve each substitution's shape.
 - Identifiers and member chains (`app`, `this.base`, `cfg.routes.a`) stay as written.
-- Objects preserve their keys sorted by property name with each value's shape; arrays preserve elements; calls preserve callee and arguments.
+- Objects preserve each key and its value's shape in source order. Arrays preserve elements. Calls preserve the callee and arguments.
 - Functions, arrow functions, and methods hash as `<fn/N>` (`N` being parameter count) without their bodies, except immediately invoked functions, whose bodies hash in full.
 - Other expressions keep their operators and structure, so changing `'/a'` to `` `/a/${id}` ``, `base + '/a'`, or a variable changes the digest.
 - Sightline ignores comments, whitespace, parentheses, trailing commas, statement-ending semicolons, type arguments, and type assertions (`as`, `satisfies`, `!`).

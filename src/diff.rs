@@ -687,7 +687,7 @@ fn checks_edit(base: &Checks, head: &Checks) -> Vec<String> {
             out.push(format!("accept `{}` removed", a.id));
             continue;
         };
-        if x.reason != a.reason {
+        if x.reason != a.reason || x.count != a.count {
             out.push(format!("accept `{}` changed", a.id));
         }
         // What changed in its evidence, by selector as written.
@@ -1181,7 +1181,7 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
     if others.iter().any(|o| o.name == name) {
         bail!("two repositories are named {name:?}; name them with <name>=<value>");
     }
-    let (others, _) = sources::load(&others, None)?;
+    let (others, _) = sources::load(&others, sources::Load::Links)?;
     let checks = match a.opt("checks") {
         Some(f) => checks::load_file(f)?,
         None => checks::from_blob(checks_at.0.clone(), &base_sha)?
@@ -1204,7 +1204,7 @@ pub fn run(raw: &[String]) -> Result<ExitCode> {
             MAX_FILE_BYTES,
             sources::threads(),
             &loaded.conv,
-            &mut kept,
+            Some(&mut kept),
             &selectors,
         )?;
         eprintln!("{name} {what}: conventions {}", loaded.describe());

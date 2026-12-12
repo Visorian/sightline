@@ -336,7 +336,7 @@ type Endpoint struct {
 
 const ordersRoute = "/public/orders"
 
-var FetchOrder = Endpoint{ID: "fetchOrder", Verb: http.MethodGet, Route: ordersRoute + "/{orderId}", Grants: []string{"order:view"}}
+var FetchOrder = Endpoint{ID: "fetchOrder", Verb: http.MethodGet, Route: ordersRoute + "/{orderId}", Grants: []string{`order:view`}}
 
 var PlaceOrder = Endpoint{ID: "placeOrder", Verb: "POST", Route: ordersRoute}
 
@@ -520,7 +520,18 @@ fn a_wrapper_call_is_cited_at_its_caller_with_the_callers_arguments() {
 
 #[test]
 fn a_call_to_a_reexporting_route_links_the_handler_it_reexports() {
-    let (_tmp, g) = platform_graph();
+    let tmp = TempDir::new("graph-reexport");
+    let repo = tmp.path("shop");
+    platform(&repo);
+    let preview = "services/orders/routes/preview.get.ts";
+    write(
+        &repo,
+        preview,
+        "export { default as preview } from './order/[orderId]/index.get'\nexport default () => 'preview'\n",
+    );
+    commit_all(&repo, "export a named preview");
+    let g = Lines::of(&repo);
+    assert!(g.edges("route.reexport", preview).is_empty());
     let r = g.edges(
         "route.reexport",
         "services/orders/routes/v2/order/[orderId].get.ts",
@@ -679,6 +690,7 @@ fn go_operation_tables_their_uses_and_command_maps() {
     cli(&repo);
     let g = Lines::of(&repo);
     let op = g.node("operation:go:pkg/endpoints:fetchOrder");
+    assert!(op["detail"].as_str().unwrap().contains("scopes order:view"));
     assert_eq!(
         (op["method"].as_str(), op["path"].as_str()),
         (Some("GET"), Some("/public/orders/{}"))

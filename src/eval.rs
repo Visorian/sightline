@@ -38,13 +38,18 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
 }
 
 fn metrics(file_scores: &[f32], relevant: &[usize]) -> M {
-    let mut order: Vec<usize> = (0..file_scores.len()).collect();
+    let mut order: Vec<usize> = (0..file_scores.len())
+        .filter(|&i| file_scores[i] != f32::NEG_INFINITY)
+        .collect();
+    if order.is_empty() {
+        return M::default();
+    }
+    let by_score =
+        |&a: &usize, &b: &usize| file_scores[b].total_cmp(&file_scores[a]).then(a.cmp(&b));
     let top = 20.min(order.len());
-    order.select_nth_unstable_by(top.saturating_sub(1), |&a, &b| {
-        file_scores[b].total_cmp(&file_scores[a])
-    });
+    order.select_nth_unstable_by(top - 1, by_score);
     order.truncate(top);
-    order.sort_by(|&a, &b| file_scores[b].total_cmp(&file_scores[a]));
+    order.sort_unstable_by(by_score);
     let is_rel = |f: usize| relevant.contains(&f);
     let mut m = M::default();
     for (i, k) in KS.iter().enumerate() {
@@ -62,13 +67,16 @@ fn metrics(file_scores: &[f32], relevant: &[usize]) -> M {
         .map(|i| 1.0 / (i as f64 + 2.0).log2())
         .sum();
     m.ndcg = dcg / idcg;
-    // Full rank of the best relevant file: number of files scoring strictly higher, plus one.
-    let best = relevant
-        .iter()
-        .map(|&f| file_scores[f])
-        .fold(f32::NEG_INFINITY, f32::max);
-    let rank = file_scores.iter().filter(|&&s| s > best).count() + 1;
-    m.mrr = 1.0 / rank as f64;
+    // Use the same tie break for the full rank as for the top 20.
+    if let Some(best) = relevant.iter().copied().min_by(by_score)
+        && file_scores[best] != f32::NEG_INFINITY
+    {
+        let rank = (0..file_scores.len())
+            .filter(|i| by_score(i, &best).is_lt())
+            .count()
+            + 1;
+        m.mrr = 1.0 / rank as f64;
+    }
     m
 }
 
@@ -129,19 +137,21 @@ fn file_max(
 
 /// Reciprocal rank fusion of two file score vectors (k = 60), second list weighted by `wb`.
 fn rrf(a: &[f32], b: &[f32], wb: f64) -> Vec<f32> {
-    let ranks = |s: &[f32]| {
-        let mut order: Vec<usize> = (0..s.len()).collect();
+    let shares = |s: &[f32]| {
+        let mut order: Vec<usize> = (0..s.len())
+            .filter(|&i| s[i] != f32::NEG_INFINITY)
+            .collect();
         order.sort_by(|&x, &y| s[y].total_cmp(&s[x]));
-        let mut r = vec![0usize; s.len()];
+        let mut r = vec![0.0; s.len()];
         for (i, f) in order.into_iter().enumerate() {
-            r[f] = i + 1;
+            r[f] = 1.0 / (60.0 + (i + 1) as f64);
         }
         r
     };
-    let (ra, rb) = (ranks(a), ranks(b));
-    ra.iter()
-        .zip(&rb)
-        .map(|(x, y)| (1.0 / (60.0 + *x as f64) + wb / (60.0 + *y as f64)) as f32)
+    shares(a)
+        .into_iter()
+        .zip(shares(b))
+        .map(|(x, y)| (x + wb * y) as f32)
         .collect()
 }
 
@@ -176,6 +186,9 @@ pub fn run(raw: &[String]) -> Result<()> {
         "threads",
         std::thread::available_parallelism().map_or(8, usize::from),
     )?;
+    if threads == 0 || reps == 0 {
+        bail!("--threads and --boot must be positive");
+    }
     let chunks: Vec<Chunk> = read_jsonl(&corpus.join("chunks.jsonl"))?;
     let queries: Vec<Query> = read_jsonl(Path::new(a.req("queries")?))?;
 
@@ -198,6 +211,9 @@ pub fn run(raw: &[String]) -> Result<()> {
         })
         .collect();
     let keep: Vec<usize> = (0..queries.len()).filter(|&i| !rel[i].is_empty()).collect();
+    if keep.is_empty() {
+        bail!("no query has a relevant file in the corpus");
+    }
     if keep.len() < queries.len() {
         eprintln!(
             "skipping {} queries with no relevant file in corpus",
@@ -209,7 +225,14 @@ pub fn run(raw: &[String]) -> Result<()> {
     let index = Bm25::new(paths_text.iter().map(String::as_str));
     let lexical: Vec<Vec<f32>> = queries
         .iter()
-        .map(|q| file_max(index.scores(&q.text).into_iter(), &chunk_file, n_files))
+        .map(|q| {
+            // Like search::fuse, give lexical rank only to files with a matching word.
+            let scores = index
+                .scores(&q.text)
+                .into_iter()
+                .map(|s| if s > 0.0 { s } else { f32::NEG_INFINITY });
+            file_max(scores, &chunk_file, n_files)
+        })
         .collect();
     let codey: Vec<bool> = queries
         .iter()
@@ -342,6 +365,9 @@ pub fn run(raw: &[String]) -> Result<()> {
             })
             .map(|(j, _)| j)
             .collect();
+        if idx.is_empty() {
+            continue;
+        }
         writeln!(md, "## {set} ({} queries)\n", idx.len())?;
         let base_col = if baseline.is_some() {
             " | ΔnDCG@10 vs baseline"

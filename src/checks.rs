@@ -698,11 +698,9 @@ pub fn accept(item: &mut Item, a: &Accept, lapse: Option<&str>) {
 struct Sel {
     nodes: BTreeSet<R>,
     /// Services named by `service:` and `zone:` selectors (intersections of them included).
-    services: BTreeSet<String>,
-    /// Repositories holding a node a `service:` selector names.
-    service_repos: BTreeSet<usize>,
+    services: BTreeMap<usize, BTreeSet<String>>,
     /// Services of every node named.
-    any_service: BTreeSet<String>,
+    any_service: BTreeMap<String, BTreeSet<usize>>,
     /// Repository and file of every node named.
     files: BTreeSet<(usize, String)>,
     /// Every selector is a `service:` selector (see [`crate::flows::Selection`]).
@@ -712,6 +710,12 @@ struct Sel {
 }
 
 impl Sel {
+    fn names_service(&self, repo: usize, service: &str) -> bool {
+        self.services
+            .get(&repo)
+            .is_some_and(|s| s.contains(service))
+    }
+
     fn of(
         w: &World,
         zones: &[&Zone],
@@ -742,10 +746,9 @@ impl Sel {
             for n in found.nodes {
                 let node = w.node(n);
                 if let Some(svc) = &node.service {
-                    s.any_service.insert(svc.clone());
+                    s.any_service.entry(svc.clone()).or_default().insert(n.0);
                     if found.service {
-                        s.services.insert(svc.clone());
-                        s.service_repos.insert(n.0);
+                        s.services.entry(n.0).or_default().insert(svc.clone());
                     }
                 }
                 s.files.insert((n.0, node.cite.file.clone()));
@@ -868,6 +871,9 @@ pub fn evaluate(
     unresolved: &BTreeMap<(usize, usize), String>,
     strict: bool,
 ) -> Result<Vec<Item>> {
+    if checks.rules.is_empty() {
+        return Ok(Vec::new());
+    }
     let calls = calls(w);
     let routers: Vec<_> = w
         .repos
@@ -956,14 +962,10 @@ pub fn evaluate(
                     return only.then_some(Status::Violation);
                 }
                 if let Some(runs) = w.runs_in(n) {
-                    let barred = if only {
-                        !runs.is_subset(&from.services)
-                    } else {
-                        !runs.is_disjoint(&from.services)
-                    };
+                    let barred = runs.iter().any(|s| from.names_service(n.0, s) != only);
                     return barred.then_some(Status::Violation);
                 }
-                if w.node(n).service.is_none() && (only || from.service_repos.contains(&n.0)) {
+                if w.node(n).service.is_none() && (only || from.services.contains_key(&n.0)) {
                     return Some(Status::Unproven);
                 }
                 only.then_some(Status::Violation)
@@ -982,8 +984,10 @@ pub fn evaluate(
             };
             let flows = rule.reach == Reach::Flows;
             let allowed = only.then_some(&from.nodes);
+            let mut upstream = BTreeMap::new();
             if flows {
-                for (begin, target, path, status, imported) in chains(w, &start, &to.nodes, allowed)
+                for (begin, target, path, status, imported) in
+                    chains(w, &start, &to.nodes, allowed, &mut upstream)
                 {
                     let cites: Vec<(usize, Cite)> = path
                         .iter()
@@ -1053,7 +1057,7 @@ pub fn evaluate(
                         else {
                             continue;
                         };
-                        if from.services.contains(a) != only && to.services.contains(b) {
+                        if from.names_service(r, a) != only && to.names_service(r, b) {
                             add(
                                 Status::Violation,
                                 format!("allows:{}:{a}->{b}", repo.name),
@@ -1087,16 +1091,20 @@ pub fn evaluate(
                 let caller = site_caller(w, r, i);
                 // A `service:` selector names all of its service, whatever the other selectors.
                 let in_from = from.files.contains(&(r, u.cite.file.clone()))
-                    || caller.as_ref().is_some_and(|c| from.services.contains(c));
+                    || caller.as_ref().is_some_and(|c| from.names_service(r, c));
                 // Whether the caller may not make the call: Some(true) known so, Some(false)
                 // known not, None unknown. Code outside any service runs in a service that
                 // imports it: one `from` names in its repository, or for `only` any.
-                let caller_barred = match (in_from, &caller) {
+                let mut caller_barred = match (in_from, &caller) {
                     (true, _) => Some(!only),
                     (false, Some(_)) => Some(only),
-                    (false, None) if only || from.service_repos.contains(&r) => None,
+                    (false, None) if only || from.services.contains_key(&r) => None,
                     (false, None) => Some(false),
                 };
+                let via = upstream.get(&(r, u.cite.file.as_str()));
+                if via.is_some() {
+                    caller_barred = Some(true);
+                }
                 // Whether the callee reaches the target: when the rules know the routes the
                 // site may reach, whether one of them does (and whether all do), a service of
                 // no known route standing for its routes when the callee is unknown; else
@@ -1130,7 +1138,8 @@ pub fn evaluate(
                     continue;
                 }
                 let proven = caller_barred == Some(true)
-                    && (all_hit || u.callee.as_ref().is_some_and(|b| to.services.contains(b)));
+                    && (in_from || via != Some(&Status::Unproven))
+                    && (all_hit || u.callee.as_ref().is_some_and(|b| to.names_service(r, b)));
                 let status = if proven {
                     Status::Violation
                 } else {
@@ -1322,11 +1331,12 @@ pub(crate) fn routed_services(
 /// taken, the start's status and whether the flow crosses an import. A flow without an import is
 /// taken where there is one. A flow stops at a target and at another start, which is a start of
 /// its own, and does not pass through a node of `allowed` that is not a target.
-fn chains(
-    w: &World,
+fn chains<'a>(
+    w: &'a World,
     start: &dyn Fn(R) -> Option<Status>,
     targets: &BTreeSet<R>,
     allowed: Option<&BTreeSet<R>>,
+    upstream: &mut BTreeMap<(usize, &'a str), Status>,
 ) -> Vec<(R, R, Vec<usize>, Status, bool)> {
     let mut adj: BTreeMap<R, Vec<usize>> = BTreeMap::new();
     for (i, l) in w.links.iter().enumerate() {
@@ -1337,7 +1347,9 @@ fn chains(
     let callers: BTreeMap<R, Status> = w
         .links
         .iter()
-        .filter(|l| l.kind == "imports" || is_call(w, &l.kind, l.from))
+        .filter(|l| {
+            matches!(l.kind.as_str(), "imports" | "runs" | "uses") || is_call(w, &l.kind, l.from)
+        })
         .filter_map(|l| start(l.from).map(|s| (l.from, s)))
         .collect();
     let mut out = Vec::new();
@@ -1384,6 +1396,19 @@ fn chains(
                     }
                     // Another caller the flow passes is a start of its own.
                     if !callers.contains_key(&y) {
+                        // Unresolved calls have no outgoing link. Remember which files a
+                        // forbidden start reaches, including routes exposed by a gateway.
+                        // For `only`, allowed callers stop the flow at their own calls.
+                        if allowed.is_none()
+                            && matches!(w.node(y).kind.as_str(), "route" | "module")
+                        {
+                            let key = (y.0, w.node(y).cite.file.as_str());
+                            if !imports && status == Status::Violation {
+                                upstream.insert(key, Status::Violation);
+                            } else {
+                                upstream.entry(key).or_insert(Status::Unproven);
+                            }
+                        }
                         q.push_back(y);
                     }
                 }
@@ -1445,95 +1470,114 @@ fn cycles(
     w: &World,
     calls: &[Call],
     unresolved: &BTreeMap<(usize, usize), String>,
-    scope: &BTreeSet<String>,
+    scope: &BTreeMap<String, BTreeSet<usize>>,
 ) -> Vec<Cycle> {
-    // Each step between two services of the scope, with its first citation and kind.
-    let mut steps: BTreeMap<(String, String), Step> = BTreeMap::new();
-    let mut step =
-        |a: &Option<String>, b: &Option<String>, cite: (usize, Cite), how: &'static str| {
-            if let (Some(a), Some(b)) = (a, b)
-                && a != b
-                && scope.contains(a)
-                && scope.contains(b)
-            {
-                steps.entry((a.clone(), b.clone())).or_insert((cite, how));
-            }
-        };
+    // Identify each service by repository as well as name. Qualify names in the report
+    // only where two repositories in scope use the same one.
+    let mut ids = BTreeMap::new();
+    let mut names = Vec::new();
+    for (name, repos) in scope {
+        for &r in repos {
+            ids.insert((r, name.as_str()), names.len());
+            names.push(if repos.len() > 1 {
+                format!("{}:{name}", w.repos[r].name)
+            } else {
+                name.clone()
+            });
+        }
+    }
+    let mut steps: BTreeMap<(usize, usize), Step> = BTreeMap::new();
+    let mut step = |a: (usize, &str), b: (usize, &str), cite: (usize, &Cite), how: &'static str| {
+        if let (Some(&x), Some(&y)) = (ids.get(&a), ids.get(&b))
+            && x != y
+        {
+            steps
+                .entry((x, y))
+                .or_insert_with(|| ((cite.0, cite.1.clone()), how));
+        }
+    };
     for c in calls {
         for a in w.callers_of(c.from) {
             for &n in &c.reached {
-                if let Some(cite) = c.cites.first() {
-                    step(&Some(a.clone()), &w.node(n).service, cite.clone(), "calls");
+                if let (Some(cite), Some(b)) = (c.cites.first(), &w.node(n).service) {
+                    step((c.from.0, &a), (n.0, b), (cite.0, &cite.1), "calls");
                 }
             }
         }
     }
     for &(r, i) in unresolved.keys() {
         let u = &w.repos[r].g.unresolved[i];
-        if u.rule.starts_with("invoke.") || u.rule == "http.client" {
-            step(
-                &site_caller(w, r, i),
-                &u.callee,
-                (r, u.cite.clone()),
-                "may call",
-            );
+        if (u.rule.starts_with("invoke.") || u.rule == "http.client")
+            && let (Some(a), Some(b)) = (site_caller(w, r, i), &u.callee)
+        {
+            step((r, &a), (r, b), (r, &u.cite), "may call");
         }
     }
     for (r, repo) in w.repos.iter().enumerate() {
         let g = &repo.g;
         for e in g.edges.iter().filter(|e| e.kind == "allows") {
-            step(
-                &g.nodes[e.src].service,
-                &g.nodes[e.dst].service,
-                (r, e.cite.clone()),
-                "is allowed to call",
-            );
-        }
-    }
-    let mut adj: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (a, b) in steps.keys() {
-        adj.entry(a).or_default().push(b);
-    }
-    let reach = |s: &str| -> BTreeSet<&str> {
-        let mut seen = BTreeSet::new();
-        let mut q = vec![s];
-        while let Some(x) = q.pop() {
-            for &y in adj.get(x).into_iter().flatten() {
-                if seen.insert(y) {
-                    q.push(y);
-                }
+            if let (Some(a), Some(b)) = (&g.nodes[e.src].service, &g.nodes[e.dst].service) {
+                step((r, a), (r, b), (r, &e.cite), "is allowed to call");
             }
         }
-        seen
-    };
-    let from: BTreeMap<&str, BTreeSet<&str>> = adj.keys().map(|&s| (s, reach(s))).collect();
-    let mut done: BTreeSet<&str> = BTreeSet::new();
-    let mut out = Vec::new();
-    for (&s, r) in &from {
-        if done.contains(s) || !r.contains(s) {
-            continue;
+    }
+    let component = components(names.len(), steps.keys().copied());
+    let mut groups: BTreeMap<usize, Cycle> = BTreeMap::new();
+    for ((a, b), (cite, how)) in steps {
+        if component[a] == component[b] {
+            let (_, cites, text) = groups.entry(component[a]).or_default();
+            cites.push(cite);
+            text.push(format!("{} {how} {}", names[a], names[b]));
         }
-        let members: BTreeSet<&str> = r
-            .iter()
-            .copied()
-            .filter(|&t| from.get(t).is_some_and(|x| x.contains(s)))
-            .collect();
-        done.extend(members.iter().copied());
-        let mut cites = Vec::new();
-        let mut text = Vec::new();
-        for ((a, b), (cite, how)) in &steps {
-            if members.contains(a.as_str()) && members.contains(b.as_str()) {
-                cites.push(cite.clone());
-                text.push(format!("{a} {how} {b}"));
+    }
+    for (name, id) in names.into_iter().zip(component) {
+        if let Some((members, _, _)) = groups.get_mut(&id) {
+            members.push(name);
+        }
+    }
+    for (members, _, _) in groups.values_mut() {
+        members.sort_unstable();
+    }
+    groups.into_values().collect()
+}
+
+/// Kosaraju's two passes use linear space even on a long chain. An explicit stack
+/// avoids recursion on graphs supplied by a repository.
+fn components(n: usize, edges: impl Iterator<Item = (usize, usize)>) -> Vec<usize> {
+    let mut forward = vec![Vec::new(); n];
+    let mut reverse = vec![Vec::new(); n];
+    for (a, b) in edges {
+        forward[a].push(b);
+        reverse[b].push(a);
+    }
+    let mut seen = vec![false; n];
+    let mut order = Vec::with_capacity(n);
+    let mut stack = Vec::new();
+    for root in 0..n {
+        stack.push((root, false));
+        while let Some((x, exiting)) = stack.pop() {
+            if exiting {
+                order.push(x);
+            } else if !seen[x] {
+                seen[x] = true;
+                stack.push((x, true));
+                stack.extend(forward[x].iter().map(|&y| (y, false)));
             }
         }
-        out.push((
-            members.into_iter().map(str::to_string).collect(),
-            cites,
-            text,
-        ));
     }
-    out
+    // Visit the transpose in decreasing finish order. Each new root labels one component.
+    let mut label = vec![usize::MAX; n];
+    let mut todo = Vec::new();
+    for root in order.into_iter().rev() {
+        todo.push(root);
+        while let Some(x) = todo.pop() {
+            if label[x] == usize::MAX {
+                label[x] = root;
+                todo.extend(&reverse[x]);
+            }
+        }
+    }
+    label
 }
 
 #[cfg(test)]

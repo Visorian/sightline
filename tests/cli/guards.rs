@@ -171,6 +171,28 @@ fn guards_cover_the_routes_of_middleware_services_and_of_modules_making_the_call
 }
 
 #[test]
+fn type_only_reexports_do_not_inherit_the_referenced_handlers_guard() {
+    let tmp = TempDir::new("guards-type-export");
+    let repo = tmp.path("harbor");
+    harbor(&repo, &format!("{CONVENTIONS}{GUARDS}"));
+    for (name, export) in [
+        ("first", "type { default }"),
+        ("second", "{ type default }"),
+    ] {
+        write(
+            &repo,
+            &format!("services/plaza/routes/{name}.get.ts"),
+            &format!("export {export} from './profile.get'\n{HANDLER}"),
+        );
+    }
+    commit_all(&repo, "re-export only the type");
+    let g = graph(&repo, &[]);
+    let edges = edges(&g, "route.reexport");
+    assert_eq!(edges.len(), 1, "{edges:?}");
+    assert_eq!(guard_edges(&g).len(), 6);
+}
+
+#[test]
 fn an_option_guard_reads_the_options_of_a_curried_call_not_the_call_it_returns() {
     // The options call and the call of what it returns start at the same byte. The route
     // re-exports a handler outside the route directories, whose tree the graph drops after
@@ -871,17 +893,22 @@ from = \"packages/auth/src/missing.ts\"
 name = \"elsewhere\"
 option = {{ function = \"requireToken\", key = \"scope\" }}
 from = \"packages/auth/src/verify.ts\"
+
+[[guards]]
+name = \"another\"
+call = \"requireStaff\"
+from = \"packages/auth/src/staff.ts\"
 "
         ),
     );
     let g = graph(&repo, &[]);
-    // Neither guard covers a route; both are still declared.
+    // None covers a route, but each guard is still declared.
     assert!(guard_details(&g).is_empty());
     let declared = g
         .iter()
         .filter(|v| v["type"] == "node" && v["kind"] == "guard")
         .count();
-    assert_eq!(declared, 2);
+    assert_eq!(declared, 3);
     let mut sites: Vec<String> = g
         .iter()
         .filter(|v| v["type"] == "unresolved" && v["rule"].as_str().unwrap().starts_with("guard."))
@@ -902,6 +929,8 @@ from = \"packages/auth/src/verify.ts\"
         [
             "guard.call at .sightline.toml:[1,1]: the guard's from names no module of the \
              revision the graph reads (guards[0].from = \"packages/auth/src/missing.ts\")",
+            "guard.call at .sightline.toml:[1,1]: the guard's from names no module of the \
+             revision the graph reads (guards[2].from = \"packages/auth/src/staff.ts\")",
             "guard.option at .sightline.toml:[1,1]: the guard's from names a module that exports \
              no value of the guard function's name (guards[1].from = \"packages/auth/src/verify.ts\")",
         ]

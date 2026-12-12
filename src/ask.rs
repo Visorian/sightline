@@ -133,12 +133,12 @@ fn query_vector(ws: &Workspace, meta: &Meta, input: &str) -> Result<Vec<f32>> {
                 .create_new(true)
                 .open(&tmp)
                 .with_context(|| format!("create {}", tmp.display()))?;
-            serde_json::to_writer(&mut f, &entry)?;
+            f.write_all(&serde_json::to_vec(&entry)?)?;
             f.sync_all()?;
         }
         let file = ws.path(&["query-cache", &name])?;
         match std::fs::hard_link(&tmp, &file) {
-            Ok(()) => Ok(entry.vector.clone()),
+            Ok(()) => Ok(entry.vector),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                 cached(&file, &entry.key)?.context("query cache entry vanished")
             }
