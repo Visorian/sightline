@@ -21,6 +21,7 @@ pub mod ts;
 use router::{Piece, Router};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::OnceLock;
 use tree_sitter::{Language, Parser, Tree};
 
 /// Rules and what they extract; recorded in the snapshot with the graph, beside the conventions
@@ -68,6 +69,11 @@ pub struct SourceFile {
     /// False for a contract file above the size limits, whose text is not read: only its
     /// blob id pairs it.
     pub read: bool,
+    /// Its syntax tree once [`parse`] parsed it. A tree depends on the text and the extension,
+    /// which picks the one grammar that parses the file, so a file the same at several
+    /// revisions is parsed once. Only the Go rules parse files so; TypeScript modules keep
+    /// their trees apart (see [`ts::Module`]).
+    tree: OnceLock<Tree>,
 }
 
 impl SourceFile {
@@ -77,6 +83,7 @@ impl SourceFile {
             blob,
             text,
             read,
+            tree: OnceLock::new(),
         }
     }
 }
@@ -98,15 +105,15 @@ fn parse_with(parser: &mut Parser, text: &str) -> Tree {
         .expect("a parser without a timeout or cancellation flag finishes")
 }
 
-/// The syntax trees of `files` in the language `lang`, in their order, parsed on up to
-/// `threads` threads.
-fn parse(files: &[&SourceFile], lang: &Language, threads: usize) -> Vec<Tree> {
+/// The syntax trees of `files` in the language `lang`, in their order: those parsed before
+/// as they are, the others parsed on up to `threads` threads and kept with their files.
+fn parse<'a>(files: &[&'a SourceFile], lang: &Language, threads: usize) -> Vec<&'a Tree> {
     par_map(
         files,
         threads,
         |f| f.text.len(),
         || parser(lang),
-        |parser, _, f| parse_with(parser, &f.text),
+        |parser, _, &f| f.tree.get_or_init(|| parse_with(parser, &f.text)),
     )
 }
 
@@ -839,7 +846,7 @@ pub fn references(
 
 /// Extracts the graph from the tracked `paths` of a revision (all regular blobs, for existence
 /// checks) and the `files` the rules read, with a repository's conventions. `threads` bounds
-/// parallel parsing. Everything that depends on more than one file is built here, for this set
+/// parallel parsing; Go files parsed before keep their trees. Everything that depends on more than one file is built here, for this set
 /// of files.
 pub fn extract(
     paths: &[String],

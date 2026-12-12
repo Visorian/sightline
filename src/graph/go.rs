@@ -111,7 +111,7 @@ pub fn extract(g: &mut Graph, files: &[&SourceFile], conv: &GoOperations, thread
     let trees = super::parse(&todo, &tree_sitter_go::LANGUAGE.into(), threads);
     let gofiles: Vec<GoFile> = todo
         .into_iter()
-        .zip(&trees)
+        .zip(trees)
         .map(|(f, tree)| {
             let package = kids(tree.root_node())
                 .into_iter()

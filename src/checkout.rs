@@ -241,16 +241,16 @@ pub fn graph_of(
     Ok((sha, g, loaded))
 }
 
-/// The files the interface graph read at earlier revisions of one run, with their syntax trees,
-/// by path.
+/// The files the interface graph read at earlier revisions of one run, with the syntax trees of
+/// their Go files, by path.
 #[derive(Default)]
 pub struct GraphFiles(HashMap<String, graph::SourceFile>);
 
 /// The interface graph of the revision `sha` of `repo`, extracted with the conventions `conv`,
 /// and the digests of the evidence `selectors` at the revision (see [`crate::evidence`]).
-/// Files in `kept` that this revision reads as they are, by blob id, are neither read nor parsed
-/// again; the others are dropped before this revision's are read, so `kept` holds no more than
-/// one revision's files, which it keeps for the next.
+/// Files in `kept` that this revision reads as they are, by blob id, are not read again, nor
+/// parsed again if they are Go files; the others are dropped before this revision's are read,
+/// so `kept` holds no more than one revision's files, which it keeps for the next.
 pub fn graph_with(
     repo: &str,
     sha: &str,
