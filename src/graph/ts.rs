@@ -457,6 +457,9 @@ pub struct Ctx<'m> {
     /// Calls in route modules by the declaration their callee resolves to, read once (see
     /// `calls_by_declaration`).
     by_declaration: OnceCell<HashMap<Declared, Vec<At<'m>>>>,
+    /// Each route module with the module whose default export it re-exports, read once (see
+    /// `route_modules`).
+    route_modules: OnceCell<HashMap<usize, Option<usize>>>,
     /// The declarations each auto-import name of a package leads to, read once (see
     /// `auto_declarations`).
     auto_declared: OnceCell<AutoDeclared<'m>>,
@@ -644,6 +647,7 @@ impl<'m> Ctx<'m> {
             imports: Vec::new(),
             exports: Vec::new(),
             by_declaration: OnceCell::new(),
+            route_modules: OnceCell::new(),
             auto_declared: OnceCell::new(),
         };
         cx.index(threads, keep_trees);
@@ -1765,9 +1769,8 @@ impl<'m> Ctx<'m> {
             .iter()
             .filter_map(|(file, &route)| {
                 let m = *self.by_path.get(file.as_str())?;
-                let at = first
-                    .get(&m)
-                    .or_else(|| first.get(&self.default_source(m)?))?;
+                let source = self.route_modules().get(&m).copied().flatten();
+                let at = first.get(&m).or_else(|| first.get(&source?))?;
                 Some((route, self.cite(*at)))
             })
             .collect();
@@ -1820,12 +1823,22 @@ impl<'m> Ctx<'m> {
     /// The modules whose calls a guard call may be: the route modules and the modules whose
     /// default export a route module re-exports.
     fn guardable_modules(&self) -> HashSet<usize> {
-        self.route_of
-            .keys()
-            .filter_map(|file| self.by_path.get(file.as_str()).copied())
-            .flat_map(|m| [Some(m), self.default_source(m)])
+        self.route_modules()
+            .iter()
+            .flat_map(|(&m, &source)| [Some(m), source])
             .flatten()
             .collect()
+    }
+
+    /// The route modules, each with the module whose default export it re-exports, read once.
+    fn route_modules(&self) -> &HashMap<usize, Option<usize>> {
+        self.route_modules.get_or_init(|| {
+            self.route_of
+                .keys()
+                .filter_map(|file| self.by_path.get(file.as_str()).copied())
+                .map(|m| (m, self.default_source(m)))
+                .collect()
+        })
     }
 
     /// The calls in route modules, and in the modules whose default export a route module
