@@ -9,7 +9,7 @@
 //! Every value names something the rules already evaluate: a function and the positions of its
 //! arguments, a property path, a file below a package, a path glob, and for a gateway route
 //! table a reference pattern with one `{name}` capture and `*` for any text. There is no other
-//! pattern language. The README documents the schema.
+//! pattern language. `docs/conventions.md` documents the schema.
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
