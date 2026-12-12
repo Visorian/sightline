@@ -1714,13 +1714,16 @@ impl<'m> Ctx<'m> {
         key: Option<&str>,
     ) -> Vec<(usize, Cite)> {
         let calls: Vec<At<'m>> = match from {
-            None => self
-                .calls_by_name
-                .get(function)
-                .into_iter()
-                .flatten()
-                .map(|&c| self.call_at(c))
-                .collect(),
+            None => {
+                let mods = self.guardable_modules();
+                self.calls_by_name
+                    .get(function)
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| mods.contains(&c.m))
+                    .map(|&c| self.call_at(c))
+                    .collect()
+            }
             Some(target) => self
                 .calls_by_declaration()
                 .get(target)
@@ -1794,18 +1797,23 @@ impl<'m> Ctx<'m> {
         &self.mods[m].path
     }
 
+    /// The modules whose calls a guard call may be: the route modules and the modules whose
+    /// default export a route module re-exports.
+    fn guardable_modules(&self) -> HashSet<usize> {
+        self.route_of
+            .keys()
+            .filter_map(|file| self.by_path.get(file.as_str()).copied())
+            .flat_map(|m| [Some(m), self.default_source(m)])
+            .flatten()
+            .collect()
+    }
+
     /// The calls in route modules, and in the modules whose default export a route module
     /// re-exports, by the declaration their callee resolves to (see [`Ctx::callee_declaration`]),
     /// read once from the calls by callee name.
     fn calls_by_declaration(&self) -> &HashMap<Declared, Vec<At<'m>>> {
         self.by_declaration.get_or_init(|| {
-            let mods: HashSet<usize> = self
-                .route_of
-                .keys()
-                .filter_map(|file| self.by_path.get(file.as_str()).copied())
-                .flat_map(|m| [Some(m), self.default_source(m)])
-                .flatten()
-                .collect();
+            let mods = self.guardable_modules();
             let mut bound: HashMap<usize, HashMap<&'m str, Vec<Binding>>> = HashMap::new();
             let mut resolved: HashMap<(usize, &str), Option<Declared>> = HashMap::new();
             let mut out: HashMap<Declared, Vec<At<'m>>> = HashMap::new();
