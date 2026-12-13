@@ -311,6 +311,18 @@ fn a_malformed_checks_file_fails_naming_the_file_and_the_key() {
             "[[accept]]\nid = \"unresolved:0123456789abcdef.2\"\nreason = \"r\"\n",
             "order suffix",
         ),
+        (
+            "[[accept]]\nid = \"x\"\nreason = \"r\"\nexpires = \"2030-01-01\"\n",
+            "accept[0].owner",
+        ),
+        (
+            "[[accept]]\nid = \"x\"\nreason = \"r\"\nowner = \"   \"\n",
+            "accept[0].owner",
+        ),
+        (
+            "[[accept]]\nid = \"x\"\nreason = \"r\"\nowner = \"Reviewers\"\nexpires = \"2030-02-29\"\n",
+            "accept[0].expires",
+        ),
     ] {
         std::fs::write(&file, text).unwrap();
         let err = fails(plain(&[
@@ -835,6 +847,47 @@ fn unknown_callee(repo: &Path, conventions: &str) -> String {
     write(repo, "services/ledger/routes/balance.get.ts", HANDLER);
     acl(repo, "ledger", &["plaza"]);
     commit_all(repo, "unknown callee")
+}
+
+#[test]
+fn an_expired_acceptance_reopens_a_finding_even_in_an_older_baseline() {
+    let tmp = TempDir::new("checks-expiry");
+    let repo = tmp.path("shop");
+    unknown_callee(&repo, CONVENTIONS);
+    let (_, r) = report(&["--repo", &p(&repo)]);
+    let id = &listed(&r, "unresolved", "items")[0];
+    let baseline = tmp.path("base.json");
+    std::fs::write(&baseline, r.to_string()).unwrap();
+    let checks = tmp.path("checks.toml");
+    let check = |expires| {
+        std::fs::write(
+            &checks,
+            format!("[[accept]]\nid = \"{id}\"\nreason = \"migration\"\nowner = \"Custodians\"\nexpires = \"{expires}\"\n"),
+        ).unwrap();
+        report(&[
+            "--repo",
+            &p(&repo),
+            "--checks",
+            &p(&checks),
+            "--baseline",
+            &p(&baseline),
+        ])
+    };
+    let (code, future) = check("9999-12-31");
+    assert_eq!(code, 0, "{future}");
+    let accepted = item(&future, "unresolved", id);
+    assert_eq!(accepted["state"], "accepted");
+    assert_eq!(accepted["owner"], "Custodians");
+    assert_eq!(accepted["expires"], "9999-12-31");
+    let (code, past) = check("2000-01-01");
+    assert_eq!(code, 1, "{past}");
+    let reopened = item(&past, "unresolved", id);
+    assert_eq!(reopened["state"], "active");
+    let why = reopened["not_accepted"].as_str().unwrap();
+    assert!(
+        why.contains("expired") && why.contains("2000-01-01") && why.contains("Custodians"),
+        "{why}"
+    );
 }
 
 #[test]

@@ -24,6 +24,8 @@ mod checks;
 mod ci;
 #[path = "cli/conventions.rs"]
 mod conventions;
+#[path = "cli/diagram.rs"]
+mod diagram;
 #[path = "cli/diff_checks.rs"]
 mod diff_checks;
 #[path = "cli/egress.rs"]
@@ -40,10 +42,14 @@ mod guards;
 mod impact;
 #[path = "cli/imports.rs"]
 mod imports;
+#[path = "cli/init.rs"]
+mod init;
 #[path = "cli/matching.rs"]
 mod matching;
 #[path = "cli/mcp.rs"]
 mod mcp;
+#[path = "cli/model.rs"]
+mod model;
 #[path = "cli/routing.rs"]
 mod routing;
 #[path = "cli/zones.rs"]

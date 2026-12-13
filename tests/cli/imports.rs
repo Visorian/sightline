@@ -168,7 +168,7 @@ fn a_route_importing_a_calling_module_may_reach_its_callee_through_flows_only() 
 
 /// A shared package whose module calls `vault`: `plaza` routes import it by package name through
 /// its index, `ledger` middleware imports the module itself, `billing` imports only its types.
-fn shared_shop(repo: &Path, checks: &str, acl_callers: &[&str]) -> String {
+pub(super) fn shared_shop(repo: &Path, checks: &str, acl_callers: &[&str]) -> String {
     init(repo, CONVENTIONS);
     for s in ["plaza", "ledger", "billing", "vault"] {
         service(repo, s);

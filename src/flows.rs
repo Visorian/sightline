@@ -85,7 +85,9 @@ const USAGE: &str = concat!(
   unproven when an unresolved site may cause it), an enforcement (required or advisory) and a
   state (active, accepted by an [[accept]] entry, or baselined). An entry with `evidence` holds
   its findings only while the digests it records match the revision's, which only --repo
-  sources have (`sightline evidence --help`); else they stay active and say why. --baseline
+  sources have (`sightline evidence --help`); else they stay active and say why. Entries can
+  name an `owner` and an optional `expires` date (\"YYYY-MM-DD\"). From that day in UTC, an expired
+  entry leaves its findings active even with a baseline. --baseline
   takes an earlier `--check --json` report and lists the findings it holds apart from the new
   ones.
   Exit status with --check: 1 when an active required finding is a violation or an unproven
@@ -1503,6 +1505,7 @@ impl World {
         if let Some(reason) = &i.reason {
             v["reason"] = json!(reason);
         }
+        add_review(&mut v, i.review.as_deref());
         if let Some(why) = &i.lapsed {
             v["not_accepted"] = json!(why);
         }
@@ -1554,6 +1557,7 @@ impl World {
                 .filter(|(_, n)| (*n > 0) == loose)
                 .map(|(a, n)| {
                     let mut v = json!({"id": a.id, "reason": a.reason, "at": a.at});
+                    add_review(&mut v, a.review.as_deref());
                     if loose {
                         v["count"] = json!(a.count);
                         v["held"] = json!(n);
@@ -1589,7 +1593,8 @@ impl World {
             format!(
                 "  - {}{}{}: {}{} [{}]\n",
                 match (&i.reason, &i.lapsed) {
-                    (Some(r), _) => format!("accepted ({r}): "),
+                    (Some(r), _) =>
+                        format!("accepted ({}): ", checks::reason(r, i.review.as_deref())),
                     (None, Some(why)) => format!("not accepted ({why}): "),
                     (None, None) => String::new(),
                 },
@@ -1636,7 +1641,12 @@ impl World {
                 stale.len()
             ));
             for (a, _) in stale {
-                out.push_str(&format!("  - {} ({}): {}\n", a.id, a.at, a.reason));
+                out.push_str(&format!(
+                    "  - {} ({}): {}\n",
+                    a.id,
+                    a.at,
+                    checks::reason(&a.reason, a.review.as_deref())
+                ));
             }
         }
         let loose: Vec<_> = report.unheld.iter().filter(|(_, n)| *n > 0).collect();
@@ -1648,7 +1658,10 @@ impl World {
             for (a, n) in loose {
                 out.push_str(&format!(
                     "  - {} ({}): holds {n}, count {}: {}\n",
-                    a.id, a.at, a.count, a.reason
+                    a.id,
+                    a.at,
+                    a.count,
+                    checks::reason(&a.reason, a.review.as_deref())
                 ));
             }
         }
@@ -1669,6 +1682,15 @@ impl World {
     }
 }
 
+fn add_review(v: &mut Value, review: Option<&checks::Review>) {
+    if let Some(r) = review {
+        v["owner"] = json!(r.owner);
+        if let Some(date) = &r.expires {
+            v["expires"] = json!(date);
+        }
+    }
+}
+
 /// The consistency report of a run: built-in sections and rule findings with their states.
 pub struct Report {
     pub sections: Vec<Section>,
@@ -1684,7 +1706,7 @@ impl Report {
     /// Marks the active findings a baseline holds.
     pub fn baseline(&mut self, ids: &BTreeSet<String>) {
         for i in self.sections.iter_mut().flat_map(|s| s.items.iter_mut()) {
-            if i.state == State::Active && ids.contains(&i.id) {
+            if i.state == State::Active && !i.expired() && ids.contains(&i.id) {
                 i.state = State::Baselined;
             }
         }
@@ -1732,12 +1754,16 @@ pub struct Item {
     pub state: State,
     /// Why an accept entry holds the finding.
     pub reason: Option<String>,
-    /// Why an accept entry that names the finding does not hold it: its evidence changed or
-    /// cannot be checked.
+    pub review: Option<Box<checks::Review>>,
+    /// Why an accept entry does not hold this finding, including expiry or changed evidence.
     pub lapsed: Option<String>,
 }
 
 impl Item {
+    pub fn expired(&self) -> bool {
+        self.review.as_ref().is_some_and(|r| r.expired)
+    }
+
     /// Whether the finding fails the check: an active, required violation, or an active,
     /// required rule finding the graph cannot rule out. An unproven built-in finding does not
     /// fail; the unresolved site that makes it unproven is a finding of its own.

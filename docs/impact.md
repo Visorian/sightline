@@ -3,25 +3,24 @@
 Run `sightline impact` when a pull request opens or changes. It reads committed Git objects, so local edits stay out of the report. Both builds support it without an index or API key.
 
 ```nu
-sightline impact --repo shop=. --base origin/main --head HEAD --threat-model policy/boundaries.md
+sightline impact --repo shop=. --base origin/main --head HEAD
 ```
 
 ## Map the boundaries
 
-Use a third-level heading with a unique ID and title for each boundary in the Markdown file. Describe the behavior a reviewer should check.
+By default Sightline reads `docs/threat-model/` from the target branch. Give each [decision](model.md) one `Code:` line and an optional `Tests:` line. The first names the implementation paths that the decision covers. Both mappings select the decision for review when a matching file changes.
 
 ```md
-### CAP-1 Upload size
-
-The upload service accepts at most 5 MiB per file.
-
 Code: `src/uploads/**`, `lib/limits.rs`
+
 Tests: `tests/upload*.rs`
 ```
 
-Each section needs one `Code:` line and may have one `Tests:` line. Use comma-separated, backtick-quoted paths relative to the repository root. A whole `**` segment matches zero or more directories, `*` stays within a segment, and `?` matches one byte. Sightline ignores mappings inside fenced examples.
+Use comma-separated, backtick-quoted paths relative to the repository root. A whole `**` segment matches zero or more directories, `*` stays within a segment, and `?` matches one byte. Sightline ignores mappings inside fenced examples.
 
-A [check](checks.md) can cite one or more IDs in its `ref`, for example `ref = "CAP-1, AUD-2"`. When the findings for that rule change, Sightline flags the cited sections.
+A [check](checks.md) can cite a decision or a numbered entry, for example `ref = "TM-01, TM-05-R1"`. When a finding for that rule changes, Sightline flags the cited decisions. An expired check exception reopens the finding.
+
+Use `--threat-model policy/model` to select another repository-relative directory. For an existing single Markdown file, pass its path explicitly, for example `--threat-model policy/boundaries.md`. Each section in that format starts with a third-level heading such as `### CAP-1 Upload size` and uses the same mapping lines.
 
 ## Read the report
 
@@ -34,12 +33,12 @@ Sightline takes the model and checks from the target tip (`--base`). It compares
 | `none` | No mapped path, configuration, model, or interface change was detected. Unmapped implementation changes can still matter. |
 | `unknown` | The target model is absent or its mappings cannot be parsed. Check coverage manually. |
 
-Use `--json` for all matching `sections`, including target line numbers, code and test paths, and rule IDs. `modelChanged` flags any edit to the document. `modelSections` names added, changed, or removed sections when both versions can be parsed. Edits outside sections can leave this list empty. `changes` counts interface diff entries by group. Use `sightline diff` for individual changes.
+Use `--json` for all matching `sections`, including the target source file and line, decision fields, matched code and test paths, and rule IDs. `modelChanged` flags edits anywhere in the model. `modelSections` names added, changed, renamed or removed decisions when both versions can be parsed. An edit confined to the README or to generated diagrams can leave this list empty. `changes` counts interface diff entries by group. Use `sightline diff` for individual changes.
 
 For a reviewer with limited context, pass just these fields after checking the command succeeded.
 
 ```nu
-sightline impact --repo shop=. --base origin/main --head HEAD --threat-model policy/boundaries.md --json
+sightline impact --repo shop=. --base origin/main --head HEAD --json
   | from json
   | select head mergeBase state evidence
   | to json --raw

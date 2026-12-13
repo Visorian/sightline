@@ -45,6 +45,8 @@ guard = ["sidecar-token", "own-assertion"]   # any one guard suffices
 [[accept]]
 id = "rule:shop/no-storefront-to-vault:unproven:unresolved:5f0c2a9d81b3e047"
 reason = "the dynamic call only reaches the health probe"
+owner = "Operations team"
+expires = "2027-03-01"
 
 [[accept]]
 id = "unresolved:9e1d04c7b2a3f586"
@@ -166,6 +168,8 @@ members = ["service:**"]
 - An entry holding no finding fails the check as stale.
 - An unresolved site's ID includes its enclosing functions. Identical sites inside the same function receive `.2`, `.3`, and so on in order. To accept all of them, write the base ID without the numeric suffix and set `count` to the expected count. Matching a different number of findings fails the check as loose.
 - Entries starting with `hidden:` apply only to hidden evidence in `sightline diff`.
+- `owner` names the accountable team or person. A quoted `expires = "YYYY-MM-DD"` requires an owner. Existing entries without a deadline remain valid.
+- At midnight UTC on the expiry date, the entry stops suppressing the finding even under `--baseline`. Required findings count against `diff --fail-on-new` and `impact --fail-on-new` even if both revisions have the same code. Both use the base policy, so a PR cannot renew its own exception. Run checks regularly even when no code changes.
 - Optional `evidence` pins an accept entry to file or caller digests so the accept lapses automatically when underlying code changes. See [Accept evidence](evidence.md).
 - `--baseline` accepts rule findings as well, which helps during initial adoption.
 
@@ -174,7 +178,7 @@ members = ["service:**"]
 Translate a threat-model claim into a rule only when the interface graph models it. The graph covers calls between services, operations, routes, and modules, gateway exposure, declared guards, ACL allowances, and service cycles. Whether a guard validates the right identity or what data a handler modifies stays in code review.
 
 1. Map the claim's parties to selectors. "Only payments issues refunds" becomes `kind = "only"` with `allow = ["service:payments"]` and `to = ["path:POST /internal/refunds/issue"]`. "Storefront never talks to vault" becomes a service-to-service `forbid` rule, which also checks ACL allowances.
-2. Put the threat-model section reference in `ref` so findings link back to the model.
+2. Use `ref` to cite a decision or a numbered requirement, such as `ref = "TM-05-R1"`. Separate multiple references with commas. Run `sightline model --repo . --checks .sightline-checks.toml` to catch references to unknown or retired decisions.
 3. Choose `reach = "direct"` for caller-to-callee claims and `reach = "flows"` for transitive claims ("nothing the public gateway exposes reaches refund issuing"). Name entry points with `gateway:<name>`.
 4. Declare route guards in [`.sightline.toml`](conventions.md) `[[guards]]` and enforce them with `kind = "guarded"`. List multiple guards when any one suffices, and accept intentionally public routes with a reason.
 5. Classify trust boundaries with `[[zones]]` (ending with a catch-all or relying on `zones_uncovered`) and use `service:** & !service:<id>` for explicit exceptions.

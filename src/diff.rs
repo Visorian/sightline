@@ -35,8 +35,8 @@ const SPEC: Spec = Spec {
   from routes, or whose implementing module changed; allow-list and trust entries; contract
   copies whose content or pairing changed; unresolved sites that appeared or disappeared; and
   `flows --check` findings, rule findings included, new at head or resolved since base, and
-  those base's accept entries held that their evidence no longer lets them hold at head
-  (unaccepted, which count as new). Both revisions are judged by base's
+  findings whose acceptance expired or whose evidence no longer holds at head
+  (unaccepted, which count as new even when only the deadline passed). Both revisions use base's
   .sightline-checks.toml (or --checks).
   When the conventions changed, head is also read with base's, and the edges, calls and rule
   findings that only base's conventions find are listed as evidence the edit hides, with the
@@ -689,7 +689,7 @@ fn checks_edit(base: &Checks, head: &Checks) -> Vec<String> {
             out.push(format!("accept `{}` removed", a.id));
             continue;
         };
-        if x.reason != a.reason || x.count != a.count {
+        if x.reason != a.reason || x.count != a.count || x.review != a.review {
             out.push(format!("accept `{}` changed", a.id));
         }
         // What changed in its evidence, by selector as written.
@@ -1001,7 +1001,10 @@ fn md_cite(w: &World, (r, c): &(usize, Cite)) -> String {
 fn md_tags(i: &Item) -> String {
     let mut out = i.tags();
     if let Some(r) = &i.reason {
-        out.push_str(&format!("[accepted: {r}] "));
+        out.push_str(&format!(
+            "[accepted: {}] ",
+            checks::reason(r, i.review.as_deref())
+        ));
     } else if let Some(why) = &i.lapsed {
         out.push_str(&format!("[not accepted: {why}] "));
     }
@@ -1111,6 +1114,8 @@ fn to_json(d: &Diff, groups: &[Group], new: &[(&str, usize)], checks: &[String])
                         "enforce",
                         "state",
                         "reason",
+                        "owner",
+                        "expires",
                         "not_accepted",
                         "rule",
                         "ref",
@@ -1262,20 +1267,22 @@ fn compare(a: &Args, model: Option<&str>) -> Result<ExitCode> {
         )
     };
     let mut found = findings(&rb.sections, &rh.sections, |k| !own(k), ("new", "resolved"));
-    // Findings base's accept entries held that their evidence no longer lets them hold at head:
-    // listed here whatever their section, and new for --fail-on-new.
-    let accepted_at_base: BTreeSet<&str> = rb
+    // Both sides use today's date. Expiry reopens a finding even when both sides now report
+    // it active. Newly introduced findings are already listed by their own section.
+    let mut before: BTreeMap<&str, State> = rb
         .sections
         .iter()
         .flat_map(|s| &s.items)
-        .filter(|i| i.state == State::Accepted)
-        .map(|i| i.id.as_str())
+        .map(|i| (i.id.as_str(), i.state))
         .collect();
-    let mut unaccepted: BTreeSet<&str> = BTreeSet::new();
     for s in &rh.sections {
         for i in &s.items {
-            if i.lapsed.is_some() && accepted_at_base.contains(i.id.as_str()) {
-                unaccepted.insert(&i.id);
+            if i.lapsed.is_some()
+                && before
+                    .get(i.id.as_str())
+                    .is_some_and(|state| *state == State::Accepted || i.expired())
+            {
+                before.remove(i.id.as_str());
                 found.push(Change {
                     routes: None,
                     change: "unaccepted",
@@ -1298,12 +1305,15 @@ fn compare(a: &Args, model: Option<&str>) -> Result<ExitCode> {
         let what = if *n == 0 {
             format!(
                 "accept entry `{}` holds no finding at head ({})",
-                a.id, a.reason
+                a.id,
+                checks::reason(&a.reason, a.review.as_deref())
             )
         } else {
             format!(
                 "accept entry `{}` holds {n} findings at head, and its count is {} ({})",
-                a.id, a.count, a.reason
+                a.id,
+                a.count,
+                checks::reason(&a.reason, a.review.as_deref())
             )
         };
         found.push(Change::plain(
@@ -1332,7 +1342,8 @@ fn compare(a: &Args, model: Option<&str>) -> Result<ExitCode> {
                 "stale",
                 format!(
                     "accept entry `{}` holds no hidden evidence at head ({})",
-                    a.id, a.reason
+                    a.id,
+                    checks::reason(&a.reason, a.review.as_deref())
                 ),
                 Side::Head,
                 Vec::new(),
@@ -1425,14 +1436,7 @@ fn compare(a: &Args, model: Option<&str>) -> Result<ExitCode> {
             ),
         },
     ]);
-    // Failing findings new at head, by the title of their section, and hidden evidence. A
-    // finding base accepted whose accept entry no longer holds it at head counts as new.
-    let before: BTreeSet<&str> = rb
-        .sections
-        .iter()
-        .flat_map(|s| s.items.iter().map(|i| i.id.as_str()))
-        .filter(|id| !unaccepted.contains(id))
-        .collect();
+    // Failing findings new at head, by the title of their section, and hidden evidence.
     let mut new: Vec<(&str, usize)> = rh
         .sections
         .iter()
@@ -1440,7 +1444,7 @@ fn compare(a: &Args, model: Option<&str>) -> Result<ExitCode> {
             let n = s
                 .items
                 .iter()
-                .filter(|i| i.fails() && !before.contains(i.id.as_str()))
+                .filter(|i| i.fails() && !before.contains_key(i.id.as_str()))
                 .count();
             (s.title, n)
         })

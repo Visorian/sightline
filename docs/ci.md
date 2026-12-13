@@ -6,7 +6,7 @@ Interface checks run directly on Git checkouts and portable graph files without 
 
 GitHub releases attach two Linux x86_64 binaries built on Ubuntu 22.04, each with a `.sha256` file. Both require glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9, and later).
 
-- **`sightline-ci-x86_64-linux`** is the slim CI build, roughly one-fifth the size of the full binary. It runs `graph`, `flows`, `diff`, `impact`, and `evidence` with `--repo` and `--graph` and produces byte-identical output to the full build. Unsupported commands (`index`, `ask`, `mcp`, `replay`, benchmark commands) and `--db` exit `2` with a message naming the full build. Releases include this binary from `v0.2.0` onward (`v0.1.0` shipped the full build only).
+- **`sightline-ci-x86_64-linux`** is the slim CI build, roughly one-fifth the size of the full binary. Version 0.6.0 includes `graph`, `flows`, `diff`, `init`, `model`, `diagram`, `impact` and `evidence`. Check the commands in your pinned release with `sightline --help`. Unsupported commands (`index`, `ask`, `mcp`, `replay`, benchmark commands) and `--db` exit `2` with a message naming the full build. Releases include this binary from `v0.2.0` onward (`v0.1.0` shipped the full build only).
 - **`sightline-x86_64-linux`** is the full build with every command.
 
 To build from source, run `cargo build --release` for the full binary or `cargo build --release --no-default-features` for the slim binary.
@@ -15,7 +15,7 @@ To build from source, run `cargo build --release` for the full binary or `cargo 
 
 This workflow checks a consumer repository (`shop`) against a portable graph published by `billing`. `SIGHTLINE_TOKEN` needs read access to Sightline releases, and `BILLING_TOKEN` needs read access to `billing`'s workflow artifacts.
 
-The job compares the pull request merge commit (`github.sha`) against its first parent (`HEAD^1`, the base branch tip) using `fetch-depth: 2`. Both commits contain everything already merged to the base branch, so base changes never appear as removals and conflicts with recent base commits surface immediately. Using the base tip's report as `--baseline` fails the check only on findings introduced by the pull request.
+The job compares the pull request merge commit (`github.sha`) against its first parent (`HEAD^1`, the base branch tip) using `fetch-depth: 2`. Both commits contain everything already merged to the base branch, so base changes never appear as removals and conflicts with recent base commits surface immediately. Using the base tip's report as `--baseline` keeps existing findings out of the gate unless an exception has expired. Run [model review](model.md#run-the-review) and the check job periodically to catch deadlines between commits.
 
 Fork pull requests lack secrets and receive a read-only token, so `if:` skips the job for forks instead of exposing secrets via `pull_request_target`. Run checks on the base branch after merging fork pull requests.
 
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      SIGHTLINE_VERSION: v0.5.0
+      SIGHTLINE_VERSION: v0.6.0
       HEAD: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,7 +95,11 @@ Notes on customizing this workflow:
 
 ## Threat model review
 
+Run `sightline model --repo .` on a checked-out revision to check `docs/threat-model/` for draft decisions, expired approvals and stale generated content. Pass `--checks .sightline-checks.toml` if the project uses rule references. Keep `--sync` for authoring.
+
 For [`sightline impact`](impact.md), fetch the target tip, the PR head, and enough of both histories to reach their merge base. Pass the original PR head and target SHAs. The merge commit and its first parent used above describe a different comparison.
+
+To share a review, export a [standalone HTML diagram](diagram.md) with the merge base and PR head. Use a trusted copy of diagram-canvas 1.8.0. The viewer embeds repository paths and design decisions. Restrict the artifact to readers of the repository.
 
 ## Publishing a graph for other repositories
 

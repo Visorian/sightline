@@ -201,3 +201,54 @@ fn evidence_fits_the_recipient_even_for_many_long_section_names() {
     );
     assert!(lines.last().unwrap().as_str().unwrap().contains("more"));
 }
+
+#[test]
+fn directory_impact_keeps_base_mappings_and_cites_the_changed_document() {
+    let tmp = TempDir::new("impact-directory");
+    let repo = tmp.path("shop");
+    init(&repo, CONVENTIONS);
+    let readme = "docs/threat-model/README.md";
+    let policy = "docs/threat-model/TM-01-shipping.md";
+    write(
+        &repo,
+        readme,
+        "# Model\n\n## Scope\n\nStore\n\n## Assets\n\nOrders\n\n## Architecture\n\nFulfilment\n",
+    );
+    let definition = "# TM-01 Shipping\n\nSummary: Protect delivery details.\n\n## Architecture\n\n| From | To | Channel | Authority |\n| --- | --- | --- | --- |\n| Store | Dispatch | Queue | Service |\n\nTM-01-R1: Limit delivery details.\n\nCode: `src/**`\n";
+    write(&repo, policy, definition);
+    write(&repo, "src/order.rs", "initial");
+    let base = commit_all(&repo, "reviewed mappings");
+    write(&repo, policy, &definition.replace("src/**", "other/**"));
+    write(&repo, "src/order.rs", "changed");
+    write(
+        &repo,
+        "docs/threat-model/TM-02.md",
+        &definition.replace("TM-01", "TM-02"),
+    );
+    let head = commit_all(&repo, "move a mapping and add a rule");
+    let report = |rev: &str| {
+        let out = run(plain(&[
+            "impact",
+            "--repo",
+            repo.to_str().unwrap(),
+            "--base",
+            &base,
+            "--head",
+            rev,
+            "--json",
+        ]));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let r = report(&head);
+    assert_eq!(r["modelChanged"], true);
+    assert_eq!(r["modelSections"], json!(["TM-01", "TM-02"]));
+    assert_eq!(r["sections"][0]["source"], policy);
+    assert_eq!(r["sections"][0]["code"], json!(["src/order.rs"]));
+    assert_eq!(r["sections"].as_array().unwrap().len(), 1);
+    git(&repo, &["rm", policy]);
+    let deletion = commit_all(&repo, "remove shipping");
+    assert_eq!(
+        report(&deletion)["modelSections"],
+        json!(["TM-01", "TM-02"])
+    );
+}

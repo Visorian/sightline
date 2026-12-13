@@ -1,6 +1,6 @@
 [package]
 name = "sightline"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 description = "Cited code context and interface graphs for questions about Git repositories, as a CLI and MCP server"
 license = "Apache-2.0"

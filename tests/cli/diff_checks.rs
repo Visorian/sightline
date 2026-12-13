@@ -109,6 +109,47 @@ const HOME_TO_VAULT: &str =
     "shop:route:services/plaza/routes/home.get.ts->shop:route:services/vault/routes/secret.get.ts";
 
 #[test]
+fn an_expired_acceptance_counts_as_new_until_renewed_in_the_trusted_policy() {
+    let tmp = TempDir::new("diff-expiry");
+    let repo = tmp.path("shop");
+    base(&repo);
+    write(
+        &repo,
+        "services/plaza/routes/home.get.ts",
+        &calling("vault", "/secret"),
+    );
+    let id = format!("rule:shop/plaza-vault:violation:{HOME_TO_VAULT}");
+    let policy = |expires| {
+        write(
+            &repo,
+            ".sightline-checks.toml",
+            &format!(
+                "{CHECKS}\n[[accept]]\nid = \"{id}\"\nreason = \"migration\"\nowner = \"Custodians\"\nexpires = \"{expires}\"\n"
+            ),
+        );
+        commit_all(&repo, expires)
+    };
+    let old = policy("2000-01-01");
+    let renewed = policy("9999-12-31");
+    let (code, d) = diff(&repo, &old, &renewed);
+    assert_eq!(code, 1, "{d}");
+    assert_eq!(d["new_findings"], 1);
+    let f = &d["findings"][0];
+    assert_eq!(f["change"], "unaccepted");
+    assert_eq!(f["id"], id);
+    assert_eq!(f["expires"], "2000-01-01");
+    assert!(
+        d["files"][0]["what"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("accept `{id}` changed")),
+        "{d}"
+    );
+    assert_eq!(diff(&repo, &old, &old).0, 1);
+    assert_eq!(diff(&repo, &renewed, &renewed).0, 0);
+}
+
+#[test]
 fn a_pull_request_that_edits_the_checks_file_is_judged_by_bases() {
     let tmp = TempDir::new("diff-checks-edit");
     let repo = tmp.path("shop");

@@ -63,6 +63,8 @@ struct RawRule {
 struct RawAccept {
     id: String,
     reason: Option<String>,
+    owner: Option<String>,
+    expires: Option<String>,
     count: Option<usize>,
     evidence: Option<BTreeMap<String, String>>,
 }
@@ -270,10 +272,38 @@ impl Rule {
     }
 }
 
+/// The person or team accountable for an acceptance and its optional UTC deadline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Review {
+    pub owner: String,
+    pub expires: Option<String>,
+    /// Evaluated once when the policy is read, so both sides of a diff agree.
+    pub expired: bool,
+}
+
+impl std::fmt::Display for Review {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "owner {}", self.owner)?;
+        if let Some(date) = &self.expires {
+            let verb = if self.expired { "expired" } else { "expires" };
+            write!(f, ", {verb} {date} UTC")?;
+        }
+        Ok(())
+    }
+}
+
+pub fn reason(reason: &str, review: Option<&Review>) -> String {
+    match review {
+        Some(r) => format!("{reason}, {r}"),
+        None => reason.to_string(),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Accept {
     pub id: String,
     pub reason: String,
+    pub review: Option<Box<Review>>,
     /// How many findings of the id it holds: findings of one identity are told apart only by
     /// their order (`<id>.2`), so the entry names the id without the suffix and their number.
     pub count: usize,
@@ -533,6 +563,7 @@ pub fn parse(text: &str, origin: &str) -> Result<Checks> {
             owner: None,
         });
     }
+    let today = crate::date::today();
     for (i, a) in raw.accept.into_iter().enumerate() {
         let at = format!("{origin}: accept[{i}]");
         if a.id.trim().is_empty() {
@@ -552,6 +583,22 @@ pub fn parse(text: &str, origin: &str) -> Result<Checks> {
         if reason.trim().is_empty() {
             bail!("{at}.reason: an accepted finding needs a reason");
         }
+        let review = match a.owner {
+            Some(owner) if owner.trim().is_empty() => bail!("{at}.owner: must not be empty"),
+            Some(owner) => {
+                if let Some(date) = &a.expires {
+                    crate::date::validate(date).with_context(|| format!("{at}.expires"))?;
+                }
+                let expired = a.expires.as_ref().is_some_and(|date| *date <= today);
+                Some(Box::new(Review {
+                    owner,
+                    expires: a.expires,
+                    expired,
+                }))
+            }
+            None if a.expires.is_some() => bail!("{at}.owner: required with expires"),
+            None => None,
+        };
         if let Some(prev) = out.accepts.iter().find(|x| x.id == a.id) {
             bail!("{at}.id: {:?} is already {}", a.id, prev.at);
         }
@@ -569,6 +616,7 @@ pub fn parse(text: &str, origin: &str) -> Result<Checks> {
         out.accepts.push(Accept {
             id: a.id,
             reason,
+            review,
             count: a.count.unwrap_or(1),
             at,
             owner: None,
@@ -637,10 +685,15 @@ impl Checks {
             .collect()
     }
 
-    /// Why each accept entry's evidence does not hold in `w`, in entry order (see
-    /// [`Accept::lapse`]).
+    /// Why each accept entry has expired or its evidence does not hold in `w`, in entry order.
     pub fn lapses(&self, w: &World) -> Vec<Option<String>> {
-        self.accepts.iter().map(|a| a.lapse(&w.repos)).collect()
+        self.accepts
+            .iter()
+            .map(|a| match &a.review {
+                Some(review) if review.expired => Some(review.to_string()),
+                _ => a.lapse(&w.repos),
+            })
+            .collect()
     }
 
     /// Marks the findings the accept entries hold, the first entry that holds one giving its
@@ -671,8 +724,8 @@ impl Checks {
     }
 }
 
-/// Marks `item` accepted by `a`, unless an entry accepted it already; when `a`'s evidence does not
-/// hold (`lapse`), it stays active and records why, the first such entry's reason kept.
+/// A valid acceptance wins. Otherwise keep the first lapse, prioritizing expiry
+/// because a baseline cannot hold a finding with an expired exception.
 pub fn accept(item: &mut Item, a: &Accept, lapse: Option<&str>) {
     if item.state == State::Accepted {
         return;
@@ -681,9 +734,14 @@ pub fn accept(item: &mut Item, a: &Accept, lapse: Option<&str>) {
         None => {
             item.state = State::Accepted;
             item.reason = Some(a.reason.clone());
+            item.review = a.review.clone();
             item.lapsed = None;
         }
-        Some(why) if item.lapsed.is_none() => {
+        Some(why)
+            if item.lapsed.is_none()
+                || a.review.as_ref().is_some_and(|r| r.expired) && !item.expired() =>
+        {
+            item.review = a.review.clone();
             item.lapsed = Some(format!(
                 "accept entry `{}` ({}) does not hold it: {why}",
                 a.id, a.at
@@ -789,18 +847,18 @@ fn looks_through(w: &World, l: &Link) -> bool {
 /// A logical call: a call, request or exposure link from a node that is not a placeholder
 /// endpoint, with the nodes its target reaches through [`THROUGH`] links and joins of a requested
 /// endpoint, and the citations of every call site between the two nodes.
-struct Call {
-    from: R,
-    to: R,
-    reached: Vec<R>,
-    cites: Vec<(usize, Cite)>,
+pub(crate) struct Call {
+    pub(crate) from: R,
+    pub(crate) to: R,
+    pub(crate) reached: Vec<R>,
+    pub(crate) cites: Vec<(usize, Cite)>,
 }
 
 fn is_call(w: &World, kind: &str, from: R) -> bool {
     matches!(kind, "calls" | "requests" | "exposes") && w.node(from).kind != "endpoint"
 }
 
-fn calls(w: &World) -> Vec<Call> {
+pub(crate) fn calls(w: &World) -> Vec<Call> {
     let mut out: BTreeMap<(R, R), Call> = BTreeMap::new();
     let mut adj: BTreeMap<R, Vec<R>> = BTreeMap::new();
     for l in &w.links {
@@ -1582,6 +1640,22 @@ fn components(n: usize, edges: impl Iterator<Item = (usize, usize)>) -> Vec<usiz
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn expiry_starts_on_the_named_day_in_utc() {
+        let today = crate::date::today();
+        let text = format!(
+            "[[accept]]\nid = \"site\"\nreason = \"migration\"\nowner = \"Custodians\"\nexpires = \"{today}\"\n"
+        );
+        let checks = super::parse(&text, "checks").unwrap();
+        let mut item = super::Item {
+            id: "site".into(),
+            ..Default::default()
+        };
+        checks.apply(&super::World::new(Vec::new()), [&mut item]);
+        assert!(item.expired());
+        assert_eq!(item.state, super::State::Active);
+    }
+
     #[test]
     fn order_suffixes_are_told_from_dotted_ids() {
         assert!(super::order_suffixed("unresolved:0123456789abcdef.2"));

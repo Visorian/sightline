@@ -1,0 +1,38 @@
+# Review a threat model diagram
+
+For inline diagrams, edit the flow tables in the [model](model.md), run `sightline model --repo . --sync` and commit the Markdown changes. The README links to each decision and its diagram. No separate drawings need maintenance.
+
+To explore the design alongside the implementation, export a viewer from committed revisions. Both builds support this command. Choose a new output path each time.
+
+## Export a review
+
+For standalone HTML or SVG, install Node 22 or later. Extract [diagram-canvas 1.8.0](https://github.com/Visorian/diagram-canvas/releases/download/v1.8.0/diagram-canvas-v1.8.0.zip) outside the checkout. Point `--canvas` at its `canvas.js`. Sightline verifies the release file's SHA-256 before running it.
+
+```nu
+let canvas = '~/tools/diagram-canvas/canvas.js' | path expand
+sightline diagram --repo . --base origin/main --head HEAD --canvas $canvas --out review.html
+```
+
+Open the HTML file and select a diagram. Click a connection to read its notes. With `--base`, select **Compare with** and pick the corresponding earlier view. Both exports include repository paths, findings and model details. Share them only with people who can read that information.
+
+| View | Earlier view | What it shows |
+| --- | --- | --- |
+| `00-overview` | `before-00-overview` | Declared flows across decisions, excluding retired ones |
+| `TM-05` | `before-TM-05` | One decision's flow table and review notes |
+| `after` | `before` | Services, gateways and connections extracted from code |
+
+Sightline reads `docs/threat-model/` by default. Use `--threat-model` for a different repository-relative directory or an existing single Markdown file. The overview and individual decision views require the directory format. A project with only declared flows can export those views even when Sightline finds no interfaces.
+
+For an SVG, change the output name to `review.svg`. It shows the observed graph when available and otherwise the declared overview. Hover over a connection to read its notes. For editable diagram-canvas files, omit `--canvas` and use `--out diagrams`. This writes a `.txt` and a `.notes.md` per view and works offline without Node.
+
+## Read the evidence
+
+In the observed graph, each box groups services and gateways by the first matching [trust zone](checks.md). **Unclassified** means no zone matched. Each arrow combines the calls and gateway exposures between a pair of nodes. Notes list the routes and cite both ends. An allowance alone creates no arrow.
+
+A decision matches when a `Code:` glob covers the call site or destination file, or a check finding there references the decision or a numbered entry. Notes cite the model file, mappings, rules and findings. A test mapping tells you which test to inspect. Check its result separately. Check exceptions include the reason and any owner or expiry.
+
+With a model, **unmapped** means at least one call on that connection has no matching decision. **Coverage gaps** lists unresolved sites separately. These signal where reviewers need more evidence.
+
+Use [flow selectors](interface-graph.md) such as `--from gateway:public --to service:orders` to focus on resolved connections. Filters omit declared views and report the repository-wide unresolved count in the notes. A service filter includes shared clients imported by the service or its middleware. A route filter follows imports on the selected path.
+
+A comparison reads the two specified revisions and their respective conventions, checks and model. Explicit `--conventions` or `--checks` files apply to both sides. A connection can change when its mapped policy or finding changes even if the route stays the same. Use [`sightline impact`](impact.md) for a PR review against the target branch's policy.
