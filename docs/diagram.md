@@ -27,14 +27,31 @@ For an SVG, change the output name to `review.svg`. It shows the observed graph 
 
 ## Compare embedding profiles
 
-The [README diagram](../README.md) compares two decisions in [Threatmap's model](threat-model/README.md). Run these commands in a checkout of Threatmap with the `canvas` path set as above. Choose an unused directory for `views`.
+The [README diagram](../README.md) shows where code and queries cross a process or provider boundary. Each row pairs a threat (`T1`) with its control (`C1`). The impact rating describes the consequences if the threat occurs.
+
+The [wide](diagrams/threat-model.txt) and [mobile](diagrams/threat-model-mobile.txt) diagram-canvas views group indexing and retrieval into one node per profile. Keep their labels in sync with [TM-01](threat-model/TM-01-local.md) and [TM-02](threat-model/TM-02-hosted.md). The following Nushell commands attach each decision's requirements, threats, controls and verification steps to the blue arrow. Run them in a Threatmap checkout with `canvas` set as above and an unused directory for `views`.
 
 ```nu
 threatmap diagram --repo . --out views
+let notes = [TM-01 TM-02] | each { |id|
+    open --raw $"views/($id).notes.md" | lines
+    | where { $in | str starts-with $"- ($id)-" }
+    | str replace '- ' $"- @($id)->($id)-model "
+} | flatten | to text
+for view in [threat-model threat-model-mobile] {
+    cp $"docs/diagrams/($view).txt" views/
+    $notes | save $"views/($view).notes.md"
+    node $canvas export views --diagram $view --out $"docs/($view).svg"
+}
+```
+
+For the full data flows, compare the two views that Threatmap generated from the model tables.
+
+```nu
 node $canvas export views --diagram TM-02 --compare TM-01 --out comparison.svg
 ```
 
-Green lines show the calls added by the hosted profile. Dashed pink lines show the local calls they replace. This comparison uses the declared flows in the two model pages. To inspect the corresponding controls and tests, open the linked decisions.
+Green lines show the calls added by the hosted profile. Dashed pink lines show the local calls they replace.
 
 ## Read the evidence
 
