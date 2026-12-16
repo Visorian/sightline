@@ -1,10 +1,10 @@
-//! `sightline mcp` driven over stdio with raw JSON-RPC frames, as an MCP client sends them.
+//! `threatmap mcp` driven over stdio with raw JSON-RPC frames, as an MCP client sends them.
 
 use super::*;
 use std::process::{ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 
-/// A running `sightline mcp`; killed when dropped, so a failing test leaves no server behind.
+/// A running `threatmap mcp`; killed when dropped, so a failing test leaves no server behind.
 pub(crate) struct Mcp {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -67,11 +67,11 @@ impl Mcp {
             serde_json::json!({
                 "protocolVersion": "2025-06-18",
                 "capabilities": {},
-                "clientInfo": { "name": "sightline-test", "version": "0" }
+                "clientInfo": { "name": "threatmap-test", "version": "0" }
             }),
         );
         let result = &init["result"];
-        assert_eq!(result["serverInfo"]["name"], "sightline", "{init}");
+        assert_eq!(result["serverInfo"]["name"], "threatmap", "{init}");
         assert!(result["capabilities"]["tools"].is_object(), "{init}");
         m.instructions = result["instructions"]
             .as_str()
@@ -453,7 +453,7 @@ fn tool_errors_are_reported_and_the_server_keeps_serving() {
         "context_pack",
         serde_json::json!({ "query": "visitor pass" }),
     );
-    assert!(err.contains("run `sightline index` first"), "{err}");
+    assert!(err.contains("run `threatmap index` first"), "{err}");
     index(&repo, &sha, &db, &stub);
 
     // Budgets the pack cannot honour, before any provider request.

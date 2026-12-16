@@ -1,4 +1,4 @@
-//! `sightline mcp`: the `context_pack`, `search_code` and `interfaces` tools over MCP on stdio.
+//! `threatmap mcp`: the `context_pack`, `search_code` and `interfaces` tools over MCP on stdio.
 //!
 //! `context_pack` and `search_code` run the code `ask` runs, against one of the server's
 //! workspaces; `interfaces` runs `flows` across all of them. Every call opens the snapshot each
@@ -27,16 +27,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-const USAGE: &str = "usage: sightline mcp --db [<name>=]<workspace> [--db ...] [--checks <file>]
+const USAGE: &str = "usage: threatmap mcp --db [<name>=]<workspace> [--db ...] [--checks <file>]
   Serves the tools context_pack, search_code and interfaces over MCP on stdin and stdout. Each
-  call answers from the current snapshots, so `sightline index` may refresh a workspace while
+  call answers from the current snapshots, so `threatmap index` may refresh a workspace while
   the server runs. context_pack and search_code take an optional repo, the name of a workspace
   (by default the first); interfaces answers across all of them. A workspace without a name is
   named by the name its conventions give, else after the checkout it indexes. The consistency
   report of interfaces applies the checks file --checks names, else those each indexed revision
   carries in its checkout. Diagnostics go to stderr.
   Register it in Claude Code:
-    claude mcp add sightline -- sightline mcp --db <workspace>";
+    claude mcp add threatmap -- threatmap mcp --db <workspace>";
 
 const SPEC: Spec = Spec {
     usage: USAGE,
@@ -270,7 +270,7 @@ impl Inner {
                     let started = Instant::now();
                     let v = snap.vectors()?;
                     eprintln!(
-                        "sightline mcp: loaded snapshot {} ({} chunks) in {} ms",
+                        "threatmap mcp: loaded snapshot {} ({} chunks) in {} ms",
                         snap.name,
                         v.ids.len(),
                         started.elapsed().as_millis()
@@ -427,7 +427,7 @@ fn tools() -> Vec<Tool> {
             "Cited evidence from the indexed repository for a question or a change \
              description: the best line window of each top-ranked file, in rank order, fitted to \
              a cl100k_base token budget. Every excerpt names its path, inclusive lines and full \
-             commit SHA. The same pack as `sightline ask`. With several workspaces, split a \
+             commit SHA. The same pack as `threatmap ask`. With several workspaces, split a \
              question that spans repositories into one call per workspace (repo), each asking only \
              that workspace's part: one query for the whole question ranks poorly in each of them.",
             empty.clone(),
@@ -457,7 +457,7 @@ fn tools() -> Vec<Tool> {
              contract blob id. Give from, to \
              or both as selectors; every link cites path, inclusive lines and full commit SHA. \
              With check, the consistency report of the same graphs with the findings of the \
-             repositories' checks rules, the same as `sightline flows --check --json`.",
+             repositories' checks rules, the same as `threatmap flows --check --json`.",
             empty,
         )
         .with_input_schema::<InterfacesArgs>()
@@ -483,7 +483,7 @@ fn tool_error(e: &anyhow::Error) -> CallToolResult {
 
 /// The server's instructions, naming the workspaces when there are several.
 fn instructions(served: &[Served]) -> String {
-    let mut s = "Sightline returns cited code evidence from indexed Git revisions. Use \
+    let mut s = "Threatmap returns cited code evidence from indexed Git revisions. Use \
                  context_pack for the excerpts that answer a question or relate to a change \
                  description, search_code to survey ranked files first, and interfaces for \
                  calls, routes, operations and contracts within and across repositories. When \
@@ -501,7 +501,7 @@ fn instructions(served: &[Served]) -> String {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("sightline", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("threatmap", env!("CARGO_PKG_VERSION")))
             .with_instructions(instructions(&self.0.served))
     }
 

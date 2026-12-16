@@ -156,7 +156,7 @@ fn rrf(a: &[f32], b: &[f32], wb: f64) -> Vec<f32> {
 }
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline eval --corpus <dir> --runs <dir> --queries <queries.jsonl> [--labels a,b] [--baseline label/variant] [--boot 2000] [--bm25-weight 1.0] [--route code|short|all|none] [--threads n] [--out report.md]",
+    usage: "usage: threatmap eval --corpus <dir> --runs <dir> --queries <queries.jsonl> [--labels a,b] [--baseline label/variant] [--boot 2000] [--bm25-weight 1.0] [--route code|short|all|none] [--threads n] [--out report.md]",
     options: &[
         "corpus",
         "runs",

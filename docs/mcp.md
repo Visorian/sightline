@@ -1,30 +1,30 @@
 # MCP server
 
-`sightline mcp` serves code search, context packs, and interface flows over the Model Context Protocol on stdio.
+`threatmap mcp` serves code search, context packs, and interface flows over the Model Context Protocol on stdio.
 
 ## Running the server
 
 Pass one or more workspaces with `--db [<name>=]<workspace>`. Stdout carries MCP protocol frames only, and diagnostics go to stderr.
 
 ```nu
-sightline mcp --db shop=~/.local/share/sightline/shop --db billing=~/.local/share/sightline/billing
+threatmap mcp --db shop=~/.local/share/threatmap/shop --db billing=~/.local/share/threatmap/billing
 ```
 
 Register the server in Claude Code:
 
 ```nu
-claude mcp add sightline -- sightline mcp --db ~/.local/share/sightline/shop
+claude mcp add threatmap -- threatmap mcp --db ~/.local/share/threatmap/shop
 ```
 
 Workspace names follow this precedence:
 
 1. An explicit `<name>=` prefix on `--db`.
-2. The `name` field in the indexed revision's `.sightline.toml`.
+2. The `name` field in the indexed revision's `.threatmap.toml`.
 3. The directory name of the indexed checkout.
 
-Each tool call opens the workspace's `current` snapshot on its own read-only connection and shares loaded vectors in memory until the snapshot changes. Running `sightline index` from another process updates the answers on the next tool call without restarting the server.
+Each tool call opens the workspace's `current` snapshot on its own read-only connection and shares loaded vectors in memory until the snapshot changes. Running `threatmap index` from another process updates the answers on the next tool call without restarting the server.
 
-Pass `--checks <file>` to override each indexed revision's `.sightline-checks.toml` when `interfaces` runs with `check: true`. Sightline validates `--checks` at startup.
+Pass `--checks <file>` to override each indexed revision's `.threatmap-checks.toml` when `interfaces` runs with `check: true`. Threatmap validates `--checks` at startup.
 
 ## Querying multiple workspaces
 
@@ -36,7 +36,7 @@ All three tools are read-only, non-destructive and idempotent. `context_pack` an
 
 ### `context_pack`
 
-`context_pack` returns cited excerpts from one indexed workspace for a question or change description, fitted to a `cl100k_base` token budget. Output matches [`sightline ask`](retrieval.md#asking-questions-and-describing-changes) in `score` order.
+`context_pack` returns cited excerpts from one indexed workspace for a question or change description, fitted to a `cl100k_base` token budget. Output matches [`threatmap ask`](retrieval.md#asking-questions-and-describing-changes) in `score` order.
 
 | Argument | Type | Required | Default | Constraints |
 | --- | --- | --- | --- | --- |
@@ -98,6 +98,6 @@ Each entry in `hits` contains:
 
 Pass `from`, `to`, both, or `check: true`.
 
-- In link mode (`check: false`), the tool returns structured JSON matching `sightline flows --json`. It truncates `links` to `limit` and sets `total_links` to the full count.
-- In check mode (`check: true`), the tool returns structured JSON matching `sightline flows --check --json`. It truncates each section's `items` and `accepted` arrays to `limit` while keeping full section counts.
-- If a workspace's snapshot lacks a graph built with the current extraction rules, Sightline omits that workspace and records the reason under `notes`. The call fails only when no workspace has a readable graph.
+- In link mode (`check: false`), the tool returns structured JSON matching `threatmap flows --json`. It truncates `links` to `limit` and sets `total_links` to the full count.
+- In check mode (`check: true`), the tool returns structured JSON matching `threatmap flows --check --json`. It truncates each section's `items` and `accepted` arrays to `limit` while keeping full section counts.
+- If a workspace's snapshot lacks a graph built with the current extraction rules, Threatmap omits that workspace and records the reason under `notes`. The call fails only when no workspace has a readable graph.

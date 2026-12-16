@@ -1,4 +1,4 @@
-//! `sightline index`: chunk the tracked blobs of one Git revision and write a new snapshot.
+//! `threatmap index`: chunk the tracked blobs of one Git revision and write a new snapshot.
 
 use crate::checkout::{git_bytes, read_blobs, resolve, tracked_blobs};
 use crate::conventions;
@@ -52,7 +52,7 @@ const DOC_TEXT: &str = "path, newline, window text; first 8000 characters";
 const SPOT_CHECK_MIN_COSINE: f32 = 0.99;
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline index --repo <checkout> [--rev HEAD] --db <workspace>
+    usage: "usage: threatmap index --repo <checkout> [--rev HEAD] --db <workspace>
   [--embedding openrouter-qwen3-4b|local-qwen3-0.6b]  named model, endpoint, dimensions and
                    query instruction; local-qwen3-0.6b expects llama-server on 127.0.0.1:8089
   [--model name] [--endpoint url] [--query-instruction s]  override the profile
@@ -62,7 +62,7 @@ const SPEC: Spec = Spec {
   [--batch 32] [--threads 4]  embedding requests in flight
   [--include-tests]  also index test files and fixtures
   [--conventions <file>]  repository conventions for the interface graph and corpus, in place of
-                   the .sightline.toml the revision carries
+                   the .threatmap.toml the revision carries
   Vectors of model inputs that a retained snapshot of this workspace embedded with the same
   model, endpoint, text preparation and dimensions, in one recorded embedding space, are reused;
   only the others are embedded. When anything is embedded, three reused inputs are embedded too

@@ -123,8 +123,8 @@ pub fn chunk_file(
 }
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline corpus --repo <checkout> --out <dir> [--max-chars 2000] [--overlap 300] [--max-file-bytes 150000] [--conventions <file>]
-  Reads the working tree; the conventions default to the checkout's .sightline.toml.",
+    usage: "usage: threatmap corpus --repo <checkout> --out <dir> [--max-chars 2000] [--overlap 300] [--max-file-bytes 150000] [--conventions <file>]
+  Reads the working tree; the conventions default to the checkout's .threatmap.toml.",
     options: &[
         "repo",
         "out",

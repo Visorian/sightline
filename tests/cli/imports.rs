@@ -79,7 +79,7 @@ fn local_shop(repo: &Path, checks: &str) -> String {
         "services/plaza/routes/typed.get.ts",
         "import type { Secret } from '../lib/secret'\nimport { h3 } from 'h3'\n\nexport default defineEventHandler((): Secret => ({ value: h3 }))\n",
     );
-    write(repo, ".sightline-checks.toml", checks);
+    write(repo, ".threatmap-checks.toml", checks);
     commit_all(repo, "local shop")
 }
 
@@ -215,7 +215,7 @@ pub(super) fn shared_shop(repo: &Path, checks: &str, acl_callers: &[&str]) -> St
     if !acl_callers.is_empty() {
         acl(repo, "vault", acl_callers);
     }
-    write(repo, ".sightline-checks.toml", checks);
+    write(repo, ".threatmap-checks.toml", checks);
     commit_all(repo, "shared shop")
 }
 
@@ -377,7 +377,7 @@ fn shop(repo: &Path, conventions: &str, services: &[&str], files: &[(&str, &str)
     for (path, text) in files {
         write(repo, path, text);
     }
-    write(repo, ".sightline-checks.toml", checks);
+    write(repo, ".threatmap-checks.toml", checks);
     commit_all(repo, "shop");
 }
 

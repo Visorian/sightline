@@ -2344,28 +2344,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sightline"
-version = "0.6.0"
-dependencies = [
- "anyhow",
- "pollster",
- "rand 0.10.4",
- "reqwest",
- "rmcp",
- "serde",
- "serde_json",
- "sha2",
- "tiktoken-rs",
- "tokio",
- "toml",
- "tree-sitter",
- "tree-sitter-go",
- "tree-sitter-typescript",
- "turso",
- "yaml-rust2",
-]
-
-[[package]]
 name = "simdutf8"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2554,6 +2532,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
+]
+
+[[package]]
+name = "threatmap"
+version = "0.6.1"
+dependencies = [
+ "anyhow",
+ "pollster",
+ "rand 0.10.4",
+ "reqwest",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tiktoken-rs",
+ "tokio",
+ "toml",
+ "tree-sitter",
+ "tree-sitter-go",
+ "tree-sitter-typescript",
+ "turso",
+ "yaml-rust2",
 ]
 
 [[package]]

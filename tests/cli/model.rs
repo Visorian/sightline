@@ -239,7 +239,7 @@ fn malformed_directory_does_not_overwrite_authored_content() {
         (decision().replace("TM-05", "TM-06"), "exactly one # TM-05"),
         (
             format!(
-                "{}\n<!-- sightline:start -->\n\n## Visualization\n\nNo declared flows yet.\nCode: `hidden/**`\n<!-- sightline:end -->\n",
+                "{}\n<!-- threatmap:start -->\n\n## Visualization\n\nNo declared flows yet.\nCode: `hidden/**`\n<!-- threatmap:end -->\n",
                 decision()
             ),
             "unexpected text",

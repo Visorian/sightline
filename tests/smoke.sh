@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Smoke-runs a sightline binary on the shop fixture: `flows --check` must exit 1 with the one
+# Smoke-runs a threatmap binary on the shop fixture: `flows --check` must exit 1 with the one
 # finding the fixture holds, and 0 with its own report as baseline, from a checkout and from a
 # published graph file.
-# usage: tests/smoke.sh <sightline binary>
+# usage: tests/smoke.sh <threatmap binary>
 set -euo pipefail
 bin=$(realpath "$1")
 fixture=$(realpath "$(dirname "$0")/fixtures/shop")
@@ -20,7 +20,7 @@ expect() {
   local got=0
   "$bin" "$@" >"$work/out" || got=$?
   if [ "$got" != "$want" ]; then
-    echo "sightline $*: exit $got, expected $want" >&2
+    echo "threatmap $*: exit $got, expected $want" >&2
     cat "$work/out" >&2
     exit 1
   fi

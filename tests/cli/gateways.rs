@@ -202,7 +202,7 @@ fn rules_name_gateways_as_callers_of_the_routes_they_expose() {
     let tmp = TempDir::new("gw-rules");
     let repo = tmp.path("harbor");
     harbor(&repo, &format!("{CONVENTIONS}{GATEWAYS}"), "");
-    write(&repo, ".sightline-checks.toml", RULES);
+    write(&repo, ".threatmap-checks.toml", RULES);
     commit_all(&repo, "rules");
     let (code, r) = report(&["--repo", repo.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -267,7 +267,7 @@ fn exposing_a_route_with_an_existing_dynamic_call_can_break_a_flow_rule() {
     );
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "entry"
 kind = "forbid"
@@ -708,7 +708,7 @@ fn a_route_table_entry_that_reads_nothing_is_reported() {
     assert_eq!(
         unresolved(&g, "gateway.route"),
         [
-            ".sightline.toml:[1,1] no file the route table names holds an entry at its routes key \
+            ".threatmap.toml:[1,1] no file the route table names holds an entry at its routes key \
           (gateways[1].routes = \"entries\")"
         ]
     );

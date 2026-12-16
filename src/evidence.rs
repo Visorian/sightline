@@ -1,4 +1,4 @@
-//! Evidence an accept entry rests on, and `sightline evidence`, which prints its digests.
+//! Evidence an accept entry rests on, and `threatmap evidence`, which prints its digests.
 //!
 //! An `[[accept]]` entry may pin its reason to `evidence`: selectors of files and of the callers
 //! of functions, each with the digest it recorded. A file's digest is its Git blob id. A
@@ -98,7 +98,7 @@ impl Evidence {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         {
             return Err(format!(
-                "records {recorded:?}, which is no digest: `sightline evidence` prints it"
+                "records {recorded:?}, which is no digest: `threatmap evidence` prints it"
             ));
         }
         Ok(Self {
@@ -511,12 +511,12 @@ fn blob_ids<'p>(repo: &str, sha: &str, paths: &[&'p str]) -> Result<HashMap<&'p 
 }
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline evidence --repo [<name>=]<checkout>[@<rev>] ... [--conventions [<name>=]<file>]
+    usage: "usage: threatmap evidence --repo [<name>=]<checkout>[@<rev>] ... [--conventions [<name>=]<file>]
                          [--checks <file>] [--accept <id>]
   Prints the digests the revision has now for the evidence of each [[accept]] entry that
   carries some, or of the one --accept names: the entry's id and an `evidence = { ... }` line to
   put in it, with a comment listing the modules each callers: selector pins. The checks are
-  those `flows --check` reads: the .sightline-checks.toml each revision carries, or --checks
+  those `flows --check` reads: the .threatmap-checks.toml each revision carries, or --checks
   <file>; --repo and --conventions are read as `flows` reads them.
   A selector is file:<path>, digested as the file's Git blob id, or
   callers:<module path>#<function>, which names a function declaration or a const bound to an
@@ -608,7 +608,7 @@ fn listing(out: &mut String, text: &str, p: &Pinned) {
     }
 }
 
-/// `sightline evidence`: the current digests of accept entries' evidence.
+/// `threatmap evidence`: the current digests of accept entries' evidence.
 pub fn run(raw: &[String]) -> Result<ExitCode> {
     let Some(a) = Args::parse(raw, &SPEC)? else {
         return Ok(ExitCode::SUCCESS);

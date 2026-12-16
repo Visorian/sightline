@@ -1,5 +1,5 @@
-//! Repository invariants: rules and accept entries of `.sightline-checks.toml` (or `--checks`)
-//! through `flows --check`, and the canonical repository name of `.sightline.toml`.
+//! Repository invariants: rules and accept entries of `.threatmap-checks.toml` (or `--checks`)
+//! through `flows --check`, and the canonical repository name of `.threatmap.toml`.
 
 use super::*;
 use serde_json::json;
@@ -75,7 +75,7 @@ pub(crate) fn acl(repo: &Path, app: &str, callers: &[&str]) {
 pub(crate) fn init(repo: &Path, conventions: &str) {
     std::fs::create_dir_all(repo).unwrap();
     git(repo, &["init", "-q", "-b", "main"]);
-    write(repo, ".sightline.toml", conventions);
+    write(repo, ".threatmap.toml", conventions);
 }
 
 /// `plaza` calls `vault` directly, through an OpenAPI client and through a route re-exporting a
@@ -182,7 +182,7 @@ fn forbid_only_and_acyclic_rules_report_calls_operations_reexports_allowances_an
     vault_shop(&repo);
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "direct"
 ref = "§1"
@@ -405,7 +405,7 @@ fn transitive_rules_follow_commands_and_code_using_client_operations() {
     graph::platform(&server);
     write(
         &client,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "no-orders"
 kind = "forbid"
@@ -956,7 +956,7 @@ fn cycles_do_not_mix_namesake_services_in_different_repositories() {
     }
     write(
         &one,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "local"
 kind = "acyclic"
@@ -989,7 +989,7 @@ fn an_allowed_service_in_one_repository_does_not_authorize_its_namesake() {
     unknown_callee(&two, CONVENTIONS);
     write(
         &one,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "only-one"
 kind = "only"
@@ -1080,7 +1080,7 @@ fn a_call_from_code_no_service_owns_or_imports_is_unproven_for_a_rule_on_a_servi
     );
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "direct"
 kind = "forbid"
@@ -1139,7 +1139,7 @@ fn repositories_may_reuse_a_rule_id_and_accept_only_their_own_findings() {
     };
     write(
         &front,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &guard("front", "plaza", "ledger"),
     );
     commit_all(&front, "front");
@@ -1155,7 +1155,7 @@ fn repositories_may_reuse_a_rule_id_and_accept_only_their_own_findings() {
     );
     write(
         &back,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &guard("back", "vault", "audit"),
     );
     commit_all(&back, "back");
@@ -1175,7 +1175,7 @@ fn repositories_may_reuse_a_rule_id_and_accept_only_their_own_findings() {
     };
     write(
         &back,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &(guard("back", "vault", "audit") + &accepts(&[back_call, front_call, site])),
     );
     commit_all(&back, "back accepts");
@@ -1194,7 +1194,7 @@ fn repositories_may_reuse_a_rule_id_and_accept_only_their_own_findings() {
     // `front` accepts its own built-in finding.
     write(
         &front,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &(guard("front", "plaza", "ledger") + &accepts(&[site])),
     );
     commit_all(&front, "front accepts");
@@ -1219,7 +1219,7 @@ fn a_db_workspace_keeps_the_checks_its_revision_carried_when_the_checkout_moves(
     );
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         "[[rules]]\nid = \"no-vault\"\nkind = \"forbid\"\nfrom = [\"service:plaza\"]\n\
          to = [\"service:vault\"]\n",
     );
@@ -1235,7 +1235,7 @@ fn a_db_workspace_keeps_the_checks_its_revision_carried_when_the_checkout_moves(
             "rule:shop/no-vault:violation:shop:route:services/plaza/routes/a.get.ts->shop:route:services/vault/routes/secret.get.ts"
         ]
     );
-    assert_eq!(r["checks"][0], format!(".sightline-checks.toml at {rev}"));
+    assert_eq!(r["checks"][0], format!(".threatmap-checks.toml at {rev}"));
     assert_eq!(code, 1);
 }
 
@@ -1276,7 +1276,7 @@ fn sites_alike_in_one_file_are_told_apart_by_function_and_accepted_by_count() {
             others[0], others[1]
         )
     };
-    write(&repo, ".sightline-checks.toml", &checks(2));
+    write(&repo, ".threatmap-checks.toml", &checks(2));
     commit_all(&repo, "accept");
     let (code, r) = report(&["--repo", &p(&repo)]);
     assert_eq!(listed(&r, "unresolved", "accepted").len(), 4, "{r}");
@@ -1320,7 +1320,7 @@ export default defineEventHandler(async () => await fetchUpstream('GET', '/keys'
     );
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         "[[rules]]\nid = \"no-vault\"\nkind = \"forbid\"\nfrom = [\"service:plaza\"]\n\
          to = [\"service:vault\"]\n",
     );

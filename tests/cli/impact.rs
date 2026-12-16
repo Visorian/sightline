@@ -74,14 +74,14 @@ fn a_new_route_links_to_the_base_rules_even_if_the_patch_removes_the_map() {
     write(&repo, "services/store/routes/home.get.ts", HANDLER);
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         &format!("{CONVENTIONS}\n[[guards]]\nname = \"auth\"\ncall = \"requireSession\"\n"),
     );
     write(&repo, MODEL, "### OLD-1 Previous policy\nCode: `src/**`\n");
     let fork = commit_all(&repo, "fork");
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "entry"
 ref = "AUTH-1, AUD-2"
@@ -163,7 +163,7 @@ fn stale_exceptions_already_on_the_target_are_not_pr_changes() {
     write(&repo, MODEL, "### DATA-1 Orders\nCode: `store/**`\n");
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[accept]]
 id = "hidden:calls:invoke.client:shop:route:a.ts->shop:route:b.ts@a.ts"
 reason = "old edit"

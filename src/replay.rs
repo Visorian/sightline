@@ -1,4 +1,4 @@
-//! `sightline replay`: run saved query vectors through the production ranker and packers of the
+//! `threatmap replay`: run saved query vectors through the production ranker and packers of the
 //! current snapshot and report file nDCG@10, packed relevant-file coverage with paired intervals
 //! against score order, and latency.
 //!
@@ -63,7 +63,7 @@ fn format_name(f: Format) -> &'static str {
 
 const SPEC: Spec = Spec {
     usage:
-        "usage: sightline replay --db [<name>=]<workspace> [--db ...] --queries <queries.jsonl> --vectors <queries.bin>
+        "usage: threatmap replay --db [<name>=]<workspace> [--db ...] --queries <queries.jsonl> --vectors <queries.bin>
   [--budget 2000[,8000...]]  pack budgets
   [--packers score[,edges,edges:<k>...]]  orders compared against score order
   [--list <n>]  packs list up to n further ranked files after their excerpts; also reports the

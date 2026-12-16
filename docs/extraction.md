@@ -1,12 +1,12 @@
 # Extraction rules
 
-This document specifies how Sightline extracts gateways, guards, egress calls, and module imports for the [interface graph](interface-graph.md).
+This document specifies how Threatmap extracts gateways, guards, egress calls, and module imports for the [interface graph](interface-graph.md).
 
 ## Gateways
 
-Gateway route tables map incoming request paths on a gateway to backend services. Sightline reads route tables from two sources:
+Gateway route tables map incoming request paths on a gateway to backend services. Threatmap reads route tables from two sources:
 
-- `[[gateways]]` entries in [`.sightline.toml`](conventions.md) for JSON or YAML files (every document in a YAML stream, with aliases and merge keys resolved).
+- `[[gateways]]` entries in [`.threatmap.toml`](conventions.md) for JSON or YAML files (every document in a YAML stream, with aliases and merge keys resolved).
 - The `gateway-api` preset for Kubernetes Gateway API `HTTPRoute` documents in any YAML file containing a `kind: HTTPRoute` line.
 
 Each gateway becomes a `gateway:<name>` node with an `exposes` edge to every route it can send requests to, cited at the route table entry.
@@ -28,9 +28,9 @@ Each gateway becomes a `gateway:<name>` node with an `exposes` edge to every rou
 
 ### Errors and size limits
 
-- Sightline records an unresolved site with file and line when a `[[gateways]]` entry fails its pattern match, lacks required strings, or has an invalid `match` value. It also records one for unparseable route tables (including YAML alias expansion beyond 100,000 nodes) or for `[[gateways]]` files with no entry at `routes`.
+- Threatmap records an unresolved site with file and line when a `[[gateways]]` entry fails its pattern match, lacks required strings, or has an invalid `match` value. It also records one for unparseable route tables (including YAML alias expansion beyond 100,000 nodes) or for `[[gateways]]` files with no entry at `routes`.
 - For `HTTPRoute`, `RegularExpression` path matches and non-string path values become unresolved sites. Unparseable YAML files, such as Helm templates, are skipped silently because presets run by default.
-- JSON and YAML gateway tables bypass the corpus size limit up to 16 MiB, just like OpenAPI documents. For the `gateway-api` preset alone, Sightline reads only YAML files containing a `kind: HTTPRoute` line.
+- JSON and YAML gateway tables bypass the corpus size limit up to 16 MiB, just like OpenAPI documents. For the `gateway-api` preset alone, Threatmap reads only YAML files containing a `kind: HTTPRoute` line.
 
 ## Guards
 
@@ -38,8 +38,8 @@ A guard is a check a route executes before its handler, such as a sidecar token 
 
 ### Declaration forms
 
-- **`middleware`.** Any file matching the globs covers every route in the service package containing that file, cited at the whole file. Files outside a service package cover nothing. Sightline does not inspect conditional path skips inside middleware (`if (path.startsWith('/health')) return`). If a middleware file is deleted so the glob matches nothing, no routes are covered and `guarded` rules report them.
-- **`call`.** Covers a route when its route module calls the function anywhere in the file, or when the route re-exports a handler (`export { default } from '../profile.get'`) from a module that calls it. Sightline cites the edge at the call site. Calls inside other imported modules do not count.
+- **`middleware`.** Any file matching the globs covers every route in the service package containing that file, cited at the whole file. Files outside a service package cover nothing. Threatmap does not inspect conditional path skips inside middleware (`if (path.startsWith('/health')) return`). If a middleware file is deleted so the glob matches nothing, no routes are covered and `guarded` rules report them.
+- **`call`.** Covers a route when its route module calls the function anywhere in the file, or when the route re-exports a handler (`export { default } from '../profile.get'`) from a module that calls it. Threatmap cites the edge at the call site. Calls inside other imported modules do not count.
 - **`option`.** Covers a route when its route module (or re-exported handler module) calls `function` with an object argument containing `key` with a value other than `undefined`, evaluated through literals, constants, and spreads of known objects. `key: undefined`, possibly-undefined values (`scoped ? 'member' : undefined` or a constant holding `undefined`), and keys added only by conditional spreads do not count. Unreadable values such as function call results count as present.
 
 ### Name matching without `from`
@@ -48,7 +48,7 @@ Without `from`, `call` and `option` match only the bare local name of the called
 
 ### Declaration matching with `from`
 
-Setting `from` to the tracked module exporting the guard function (for example `packages/auth/src/index.ts`) binds the guard to the underlying declaration, followed past any re-exporting modules. If the module exports no value under that name but declares one value with that name, Sightline selects that declaration, so `export default function assertCaller` and `export { assertCaller as check }` work.
+Setting `from` to the tracked module exporting the guard function (for example `packages/auth/src/index.ts`) binds the guard to the underlying declaration, followed past any re-exporting modules. If the module exports no value under that name but declares one value with that name, Threatmap selects that declaration, so `export default function assertCaller` and `export { assertCaller as check }` work.
 
 With `from`, matching fails closed. A call counts only when the callee is a plain identifier, the calling module binds that name once, and that binding resolves to the guard's declaration in one of three ways:
 
@@ -60,7 +60,7 @@ Any other binding of the same name anywhere in the module disqualifies every cal
 
 Type declarations, `declare` forms, and type signatures (including parameters inside function or constructor types such as `x as new (assertCaller: number) => object`) do not bind values and are ignored. Calls through namespace imports (`auth.assertCaller(event)`) or intermediate variables (`const check = assertCaller`) do not count.
 
-If `from` names a module Sightline does not read or exports no value of that name, Sightline records an unresolved site cited at `.sightline.toml` and that guard entry covers no routes. This is not a load error so `diff` can still compare revisions when head moves or deletes the module. If two utils modules auto-import the same name from different declarations, calls relying on auto-import resolve to neither, Sightline records an unresolved site naming all exporting utils modules, and routes that import the function explicitly remain covered.
+If `from` names a module Threatmap does not read or exports no value of that name, Threatmap records an unresolved site cited at `.threatmap.toml` and that guard entry covers no routes. This is not a load error so `diff` can still compare revisions when head moves or deletes the module. If two utils modules auto-import the same name from different declarations, calls relying on auto-import resolve to neither, Threatmap records an unresolved site naming all exporting utils modules, and routes that import the function explicitly remain covered.
 
 ### Implementation tracking in `diff`
 
@@ -70,7 +70,7 @@ Each `guards` edge stores `<blob id> <path>` lines (sorted by path) for every mo
 - For `call` and `option` with `from`, the module declaring the guard function past re-exports.
 - Guards without `from` record no implementation blobs. Multiple entries sharing a guard name add their modules to the same edge.
 
-`sightline diff` reports one "changed guard implementation" entry per guard and module whose blob ID changed, or that a route gained or lost, across routes covered at both revisions. Each entry names the module, both blob IDs, total route count, and the first three routes (`routes` lists all keys in `--json`). Tracking covers only the implementing module itself, not helper modules it imports. A changed guard implementation is a review signal only. It never fails `diff --fail-on-new` and requires no accept entry.
+`threatmap diff` reports one "changed guard implementation" entry per guard and module whose blob ID changed, or that a route gained or lost, across routes covered at both revisions. Each entry names the module, both blob IDs, total route count, and the first three routes (`routes` lists all keys in `--json`). Tracking covers only the implementing module itself, not helper modules it imports. A changed guard implementation is a review signal only. It never fails `diff --fail-on-new` and requires no accept entry.
 
 ### Scope limits
 
@@ -78,7 +78,7 @@ A `guards` edge proves that the guard call or middleware is present, not that it
 
 ## Egress
 
-Network calls that bypass declared clients produce no graph edges, so `forbid` rules cannot see them. The opt-in `[egress]` section in `.sightline.toml` names functions that perform network calls. No preset adds any function.
+Network calls that bypass declared clients produce no graph edges, so `forbid` rules cannot see them. The opt-in `[egress]` section in `.threatmap.toml` names functions that perform network calls. No preset adds any function.
 
 Every call to a listed function in a parsed JS or TS module must fall into one of three exemptions:
 
@@ -104,22 +104,22 @@ Egress detection does not match non-call references (`urls.map(fetch)`, `fetch.c
 
 ## Imports
 
-Route files often delegate network calls to imported helper modules. Sightline parses `import`, `export ... from`, `#imports`, and unshadowed Nitro/Nuxt auto-imports (`server/utils` and `utils`) across relative paths, `~/`, `~~/`, and `@/` aliases, and repository packages.
+Route files often delegate network calls to imported helper modules. Threatmap parses `import`, `export ... from`, `#imports`, and unshadowed Nitro/Nuxt auto-imports (`server/utils` and `utils`) across relative paths, `~/`, `~~/`, and `@/` aliases, and repository packages.
 
 ### Package `exports` resolution
 
-For a repository package, Sightline checks its `package.json` `exports` map first. It reads string or `.` root entries, exact subpath keys, and `./*` patterns (longest prefix wins, and `*` can match multiple segments).
+For a repository package, Threatmap checks its `package.json` `exports` map first. It reads string or `.` root entries, exact subpath keys, and `./*` patterns (longest prefix wins, and `*` can match multiple segments).
 
-- Sightline tries nested condition keys in the order `source`, `node`, `import`, `module`, `default`, `require`, then remaining keys alphabetically. It skips `types`.
-- Sightline tries fallback arrays in order.
+- Threatmap tries nested condition keys in the order `source`, `node`, `import`, `module`, `default`, `require`, then remaining keys alphabetically. It skips `types`.
+- Threatmap tries fallback arrays in order.
 - A subpath mapped to `null`, or any subpath of an empty `"exports": {}`, resolves to nothing.
-- Sightline rejects targets containing a `..` segment.
+- Threatmap rejects targets containing a `..` segment.
 - A subpath whose only targets are `types` resolves to declarations and produces no import and no unresolved site.
-- Sightline also checks each target under `src/` in place of its build directory (for example, `./dist/x.mjs` as `src/x.ts`), then falls back to `src/<subpath>` and `<subpath>` (`src/index` and `index` for the package root).
+- Threatmap also checks each target under `src/` in place of its build directory (for example, `./dist/x.mjs` as `src/x.ts`), then falls back to `src/<subpath>` and `<subpath>` (`src/index` and `index` for the package root).
 
 ### Symbol and type filtering
 
-- Sightline ignores type-only imports (`import type`, specifiers marked `type`, and named imports pointing to interfaces, type aliases, `declare` forms, or `export type`).
+- Threatmap ignores type-only imports (`import type`, specifiers marked `type`, and named imports pointing to interfaces, type aliases, `declare` forms, or `export type`).
 - Named imports follow re-exports (`export * from './vault'`) to the defining module, so importing one helper from a barrel does not attach every re-exported module.
 - Namespace imports, `export *`, and side-effect imports include the whole target module.
 - Default imports follow the module's `default` export (`export default function named` exports `default` and not `named`), re-exported defaults (`export { default } from './x'`, `export { real as default }`, `export default real` of an imported value), or nothing if the default export is a type (`export default interface Shape`).
@@ -127,7 +127,7 @@ For a repository package, Sightline checks its `package.json` `exports` map firs
 ### `imports` and `runs-in` edges
 
 - **`imports` edges.** A route file gets an `imports` edge (rule `module.import`) to each transitively imported module that makes a recorded call or holds an unresolved site. The edge cites the route's import statement and lists intermediate modules in its detail. Modules that reach no calls create no nodes or edges.
-- **`runs-in` edges.** A module outside any service package runs in every service whose package imports it transitively from a route, middleware, plugin, task, or other module. When that shared module or an operation it defines makes a call, Sightline records a `runs-in` edge cited at the first import and attributes the call to each importing service for ACL checks and rules. Unimported shared modules remain outside any service. Only route files get `imports` edges.
+- **`runs-in` edges.** A module outside any service package runs in every service whose package imports it transitively from a route, middleware, plugin, task, or other module. When that shared module or an operation it defines makes a call, Threatmap records a `runs-in` edge cited at the first import and attributes the call to each importing service for ACL checks and rules. Unimported shared modules remain outside any service. Only route files get `imports` edges.
 
 An `imports` edge proves only that a route can reach a module, not that it invokes the call at runtime. Flows crossing an `imports` edge have status `unproven`, `reach = "direct"` does not traverse `imports` edges, and the context packer ignores `imports` and `runs-in` edges. Unresolved sites inside shared modules stay outside any service, and guards still count only inside route files or their re-exported handlers.
 

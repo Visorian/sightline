@@ -9,7 +9,7 @@ set -euo pipefail
 
 dir=$(cd "$(dirname "$0")" && pwd)
 out="$dir/snapshots/$(tr -d '\n' <"$dir/current").db"
-tmp=$(mktemp -p /tmp sightline-fts.XXXXXX)
+tmp=$(mktemp -p /tmp threatmap-fts.XXXXXX)
 trap 'rm -f "$tmp" "$tmp-journal"' EXIT
 
 # The tables of that release, in their original order. The FTS directory table and its index

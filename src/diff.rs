@@ -1,4 +1,4 @@
-//! `sightline diff`: the interface changes of one repository between two revisions, with the
+//! `threatmap diff`: the interface changes of one repository between two revisions, with the
 //! graphs of other repositories joined as `flows` joins them.
 //!
 //! Both revisions are read from Git blobs, each with the conventions it carries, and both are
@@ -25,7 +25,7 @@ use std::process::ExitCode;
 pub mod impact;
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline diff --repo [<name>=]<checkout> --base <rev> [--head HEAD]
+    usage: "usage: threatmap diff --repo [<name>=]<checkout> --base <rev> [--head HEAD]
                       [--conventions <file>] [--checks <file>] [--db|--graph [<name>=]<value> ...]
                       [--json] [--fail-on-new] [--max-chars 60000]
   Interface changes of the repository between two revisions, built from their Git blobs with
@@ -37,7 +37,7 @@ const SPEC: Spec = Spec {
   `flows --check` findings, rule findings included, new at head or resolved since base, and
   findings whose acceptance expired or whose evidence no longer holds at head
   (unaccepted, which count as new even when only the deadline passed). Both revisions use base's
-  .sightline-checks.toml (or --checks).
+  .threatmap-checks.toml (or --checks).
   When the conventions changed, head is also read with base's, and the edges, calls and rule
   findings that only base's conventions find are listed as evidence the edit hides, with the
   findings accepted at head whose accept entry's evidence does not hold with base's conventions
@@ -972,7 +972,7 @@ fn truncate(md: String, max: usize) -> String {
     let total = md.chars().count();
     let note = |kept: usize| {
         format!(
-            "\n_Cut at {kept} of {total} characters; `sightline diff --json` lists every item._\n"
+            "\n_Cut at {kept} of {total} characters; `threatmap diff --json` lists every item._\n"
         )
     };
     let room = max.saturating_sub(note(total).chars().count());

@@ -1,30 +1,39 @@
-# Sightline
+# Threatmap
 
-[![Latest release](https://img.shields.io/github/v/release/Visorian/sightline?label=version&labelColor=263450&color=4758be)](https://github.com/Visorian/sightline/releases/latest)
-[![Total GitHub release downloads](https://img.shields.io/github/downloads/Visorian/sightline/total?label=release%20downloads&labelColor=263450&color=087d71)](https://github.com/Visorian/sightline/releases)
+[![Crates.io version](https://img.shields.io/crates/v/threatmap?labelColor=263450&color=4758be)](https://crates.io/crates/threatmap)
+[![Crates.io downloads in the last 90 days](https://img.shields.io/crates/dr/threatmap?label=downloads%2F90d&labelColor=263450&color=087d71)](https://crates.io/crates/threatmap)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/Visorian/threatmap?label=OpenSSF%20Scorecard&labelColor=263450&color=4758be)](https://scorecard.dev/viewer/?uri=github.com/Visorian/threatmap)
 
-**Find the calls your threat model misses.** Sightline traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
+**Find the calls your threat model misses.** Threatmap traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
 
-![The gateway routes GET /shop to the storefront under TM-01. The storefront calls GET /orders across a trust boundary without a matching decision.](docs/threat-model.svg)
+**What leaves your workstation when you switch embedding providers?** In [Threatmap's own model](docs/threat-model/README.md), the hosted profile sends code chunks and uncached queries to OpenRouter. The snapshot stays local.
 
-In this [example diagram](docs/diagram.md), `TM-01` covers the public route. Sightline marks `GET /orders` **unmapped** because no decision covers that call. Follow the file, line and commit references at both ends to review it.
+![Threatmap compares local and hosted embeddings. Dashed pink lines show the loopback calls replaced by the two green HTTPS calls to OpenRouter. Git, the snapshot and the MCP client stay on the workstation.](docs/threat-model.svg)
+
+Compare the [local](docs/threat-model/TM-01-local.md) and [hosted](docs/threat-model/TM-02-hosted.md) decisions, or [rebuild this diagram](docs/diagram.md#compare-embedding-profiles) with diagram-canvas.
 
 ## Try it in a checkout
 
-[Download a Linux x86_64 binary](https://github.com/Visorian/sightline/releases/latest) and install it as `sightline` on your path, or [build from source](#builds). Run these commands at the root of a Git repository. Both builds read committed files offline, without an index or API key.
+Install with Cargo or [download a Linux x86_64 binary](https://github.com/Visorian/threatmap/releases/latest).
 
 ```nu
-sightline graph --repo .
-sightline flows --repo . --check
-sightline diff --repo . --base origin/main --head HEAD
+cargo install threatmap --locked
 ```
 
-Sightline recognises Nitro and Nuxt routes, Dapr calls, OpenAPI documents and Kubernetes Gateway API routes. Describe custom clients, gateways, guards and allow lists in [`.sightline.toml`](docs/conventions.md). Define trust zones and rules in [`.sightline-checks.toml`](docs/checks.md).
+Run these commands at the root of a Git repository. Both [builds](#builds) read committed files offline, without an index or API key.
+
+```nu
+threatmap graph --repo .
+threatmap flows --repo . --check
+threatmap diff --repo . --base origin/main --head HEAD
+```
+
+Threatmap recognises Nitro and Nuxt routes, Dapr calls, OpenAPI documents and Kubernetes Gateway API routes. Describe custom clients, gateways, guards and allow lists in [`.threatmap.toml`](docs/conventions.md). Define trust zones and rules in [`.threatmap-checks.toml`](docs/checks.md).
 
 To check a call across repositories, pass both checkouts. You can pin each to a different revision.
 
 ```nu
-sightline flows --repo ~/src/shop --repo ~/src/billing@v2 --check
+threatmap flows --repo ~/src/shop --repo ~/src/billing@v2 --check
 ```
 
 ## Put the threat model next to the code
@@ -32,16 +41,16 @@ sightline flows --repo ~/src/shop --repo ~/src/billing@v2 --check
 `init` drafts a model in `docs/threat-model/` and creates any missing configuration files. Review each `TM-*.md` decision with the people who own the services. Record the data that crosses the boundary, the controls and the tests that verify them.
 
 ```nu
-sightline init --repo .
+threatmap init --repo .
 # Edit the draft, then refresh the index and inline Mermaid diagrams.
-sightline model --repo . --checks .sightline-checks.toml --sync
+threatmap model --repo . --checks .threatmap-checks.toml --sync
 ```
 
 The review exits with `1` while drafts or other gaps remain. Omit `--sync` to check the model without writing. Once you commit the model, export [editable diagrams](docs/diagram.md). When the target branch contains the model, use [`impact`](docs/impact.md) to find decisions affected by a change.
 
 ```nu
-sightline diagram --repo . --out diagrams
-sightline impact --repo . --base origin/main --head HEAD
+threatmap diagram --repo . --out diagrams
+threatmap impact --repo . --base origin/main --head HEAD
 ```
 
 ## Ask questions about the code
@@ -49,21 +58,21 @@ sightline impact --repo . --base origin/main --head HEAD
 The full build also works as a CLI and an [MCP server](docs/mcp.md) for code search. Each excerpt cites the file, line range and full commit SHA. Choose an [embedding profile](docs/retrieval.md#embedding-profiles) before indexing. The default sends code to OpenRouter and requires `OPENROUTER_KEY`. A local profile is available for offline use.
 
 ```nu
-sightline index --repo ~/src/shop --db ~/.local/share/sightline/shop
-sightline ask "Where does the shop check who owns an order?" --db ~/.local/share/sightline/shop
-sightline mcp --db ~/.local/share/sightline/shop
+threatmap index --repo ~/src/shop --db ~/.local/share/threatmap/shop
+threatmap ask "Where does the shop check who owns an order?" --db ~/.local/share/threatmap/shop
+threatmap mcp --db ~/.local/share/threatmap/shop
 ```
 
 ## Builds
 
-Each [release](https://github.com/Visorian/sightline/releases/latest) includes two Linux x86_64 binaries and their SHA-256 checksums. Both require glibc 2.34 or newer.
+Each [release](https://github.com/Visorian/threatmap/releases/latest) includes two Linux x86_64 binaries and their SHA-256 checksums. Both require glibc 2.34 or newer.
 
 | Binary | Build from source | Commands |
 | --- | --- | --- |
-| `sightline-x86_64-linux` | `cargo build --release --locked` | All commands |
-| `sightline-ci-x86_64-linux` | `cargo build --release --locked --no-default-features` | `graph`, `flows`, `diff`, `init`, `model`, `diagram`, `impact` and `evidence` |
+| `threatmap-x86_64-linux` | `cargo build --release --locked` | All commands |
+| `threatmap-ci-x86_64-linux` | `cargo build --release --locked --no-default-features` | `graph`, `flows`, `diff`, `init`, `model`, `diagram`, `impact` and `evidence` |
 
-Run `sightline <command> --help` for options. Exit code `0` means success and `2` means an error. Exit code `1` signals a failed check, a model review gap or an unmatched evidence selector. For `diff` and `impact`, use `--fail-on-new` to fail on new findings.
+Run `threatmap <command> --help` for options. Exit code `0` means success and `2` means an error. Exit code `1` signals a failed check, a model review gap or an unmatched evidence selector. For `diff` and `impact`, use `--fail-on-new` to fail on new findings.
 
 ## Documentation
 

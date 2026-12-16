@@ -251,7 +251,7 @@ const ACCEPTED: &[&str] = &["Approved by", "Reason", "Expires"];
 
 const SPEC: Spec = Spec {
     usage:
-        "usage: sightline model [--threat-model <directory|file>] [--repo <checkout>] [--checks <file>] [--sync] [--json]
+        "usage: threatmap model [--threat-model <directory|file>] [--repo <checkout>] [--checks <file>] [--sync] [--json]
   Default to docs/threat-model under --repo or the current directory.
   --sync refreshes just the generated index and inline diagrams in a model directory.
   Review a local Markdown model for incomplete records and overdue decisions (UTC).

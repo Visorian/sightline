@@ -1,4 +1,4 @@
-//! Sightline as a pipeline step: `flows` and `graph` on checkouts and published graph files,
+//! Threatmap as a pipeline step: `flows` and `graph` on checkouts and published graph files,
 //! `flows --check` exit codes and baselines, and `diff` between two revisions.
 
 use super::*;
@@ -51,7 +51,7 @@ const HANDLER: &str = "export default defineEventHandler(async () => ({ ok: true
 fn shop(repo: &Path) -> (String, String) {
     std::fs::create_dir_all(repo).unwrap();
     git(repo, &["init", "-q", "-b", "main"]);
-    write(repo, ".sightline.toml", SHOP_CONVENTIONS);
+    write(repo, ".threatmap.toml", SHOP_CONVENTIONS);
     shop_service(repo, "orders");
     for f in [
         "order/index.post.ts",
@@ -144,7 +144,7 @@ fn p(x: &Path) -> String {
     x.to_str().unwrap().to_string()
 }
 
-/// Runs sightline and returns its exit code and standard output.
+/// Runs threatmap and returns its exit code and standard output.
 fn status(args: &[&str]) -> (i32, String) {
     let out = plain(args).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
@@ -499,7 +499,7 @@ fn a_published_graph_joins_across_repositories_as_an_index_does() {
         let conventions = (name == "cli").then(|| {
             git(
                 &tmp.path(name),
-                &["rev-parse", &format!("{}:.sightline.toml", revs[name])],
+                &["rev-parse", &format!("{}:.threatmap.toml", revs[name])],
             )
             .trim()
             .to_string()
@@ -535,7 +535,7 @@ fn check_exits_zero_without_findings_one_with_and_two_on_any_error() {
     std::fs::write(&stale, text.replacen("\"format\":2", "\"format\":3", 1)).unwrap();
     let missing = p(&tmp.path("nowhere"));
     let at_unknown = format!("{shop}@no-such-revision");
-    let conventions = format!("{shop}/.sightline.toml");
+    let conventions = format!("{shop}/.threatmap.toml");
     for (args, says) in [
         (
             vec!["flows", "--check"],
@@ -548,7 +548,7 @@ fn check_exits_zero_without_findings_one_with_and_two_on_any_error() {
         ),
         (
             vec!["flows", "--graph", &conventions, "--check"],
-            "is not a sightline graph file",
+            "is not a threatmap graph file",
         ),
         (
             vec!["flows", "--graph", &p(&stale), "--check"],
@@ -879,7 +879,7 @@ fn diff_markdown_stays_within_its_character_cap() {
     assert!(full.starts_with(cut.lines().next().unwrap()));
     assert!(
         cut.ends_with(&format!(
-            " of {} characters; `sightline diff --json` lists every item._\n",
+            " of {} characters; `threatmap diff --json` lists every item._\n",
             full.chars().count()
         )),
         "{cut}"
@@ -911,7 +911,7 @@ fn the_slim_build_names_the_full_build_for_what_it_leaves_out() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2), "{args:?}: {err}");
         assert!(
-            err.contains("needs the full build of sightline"),
+            err.contains("needs the full build of threatmap"),
             "{args:?}: {err}"
         );
     }

@@ -57,7 +57,7 @@ kind = "forbid"
 from = ["service:web"]
 to = ["zone:private"]
 "#;
-    write(&repo, ".sightline-checks.toml", policy);
+    write(&repo, ".threatmap-checks.toml", policy);
     write(
         &repo,
         "services/audit/lib/send.ts",
@@ -71,7 +71,7 @@ to = ["zone:private"]
         .unwrap();
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &format!(
             r#"{policy}
 [[accept]]
@@ -192,7 +192,7 @@ fn directory_separates_declared_and_observed_connections_at_each_revision() {
     // a requirement inside the decision, rather than the whole decision.
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "crossing"
 ref = "TM-01-R1"

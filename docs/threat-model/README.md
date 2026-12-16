@@ -6,7 +6,7 @@ This model covers indexing a Git revision and answering a code search through th
 
 ## Assets
 
-A workspace holds source excerpts, paths, revision identifiers and vectors. A query can disclose as much as the code it refers to. The hosted profile also uses an API key.
+A workspace holds source excerpts, paths, revision identifiers and vectors. Both profiles store the full query input alongside its vector in `query-cache/`. Treat the cache as private even after removing a snapshot. The hosted profile also uses an API key.
 
 ## Architecture
 

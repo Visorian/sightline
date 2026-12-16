@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_sightline");
+const BIN: &str = env!("CARGO_BIN_EXE_threatmap");
 const DIMS: usize = 64;
 
 #[path = "cli/checks.rs"]
@@ -61,7 +61,7 @@ impl TempDir {
     fn new(name: &str) -> Self {
         static N: AtomicUsize = AtomicUsize::new(0);
         let p = std::env::temp_dir().join(format!(
-            "sightline-test-{name}-{}-{}",
+            "threatmap-test-{name}-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
@@ -314,7 +314,7 @@ fn fixture(repo: &Path) -> String {
 }
 
 /// A command that talks to the provider: `index` or `embed`.
-fn sightline(args: &[&str], stub: &Stub) -> Command {
+fn threatmap(args: &[&str], stub: &Stub) -> Command {
     let mut c = plain(args);
     c.args(["--endpoint", &stub.url, "--model", "stub-embed"]);
     c
@@ -349,7 +349,7 @@ fn saved_bench(tmp: &TempDir, repo: &Path, stub: &Stub) -> (String, PathBuf, Pat
     std::fs::write(&queries, "").unwrap();
     let p = |x: &Path| x.to_str().unwrap().to_string();
     run(plain(&["corpus", "--repo", &p(repo), "--out", &p(&corpus)]));
-    run(sightline(
+    run(threatmap(
         &[
             "embed",
             "--corpus",
@@ -375,7 +375,7 @@ fn reuse_cmd(
     stub: &Stub,
 ) -> Command {
     let p = |x: &Path| x.to_str().unwrap().to_string();
-    let mut c = sightline(
+    let mut c = threatmap(
         &[
             "index",
             "--repo",
@@ -399,7 +399,7 @@ fn run(mut c: Command) -> Output {
     let out = c.output().unwrap();
     assert!(
         out.status.success(),
-        "sightline failed: {}",
+        "threatmap failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     out
@@ -411,14 +411,14 @@ fn run_code(mut c: Command, code: i32) -> Output {
     assert_eq!(
         out.status.code(),
         Some(code),
-        "sightline: {}",
+        "threatmap: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     out
 }
 
 fn index(repo: &Path, rev: &str, db: &Path, stub: &Stub) -> Output {
-    run(sightline(
+    run(threatmap(
         &[
             "index",
             "--repo",
@@ -549,7 +549,7 @@ fn an_interrupted_refresh_leaves_the_previous_revision_current() {
     let rev2 = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
 
     stub.hold("HOLDDOC");
-    let mut refresh = spawn(sightline(
+    let mut refresh = spawn(threatmap(
         &[
             "index",
             "--repo",
@@ -680,7 +680,7 @@ fn the_openrouter_key_goes_only_to_openrouter_and_ask_uses_the_recorded_key() {
     let rev = fixture(&repo);
 
     // Another endpoint gets no credential by default, even with OPENROUTER_KEY set.
-    let mut c = sightline(
+    let mut c = threatmap(
         &["index", "--repo", repo.to_str().unwrap(), "--rev", &rev],
         &stub,
     );
@@ -694,7 +694,7 @@ fn the_openrouter_key_goes_only_to_openrouter_and_ask_uses_the_recorded_key() {
 
     // An explicit key variable is used by index and, through the snapshot, by ask.
     let db = tmp.path("ws2");
-    let mut c = sightline(
+    let mut c = threatmap(
         &[
             "index",
             "--repo",
@@ -854,7 +854,7 @@ fn a_snapshots_symlink_into_the_checkout_is_refused() {
     std::fs::create_dir_all(&target).unwrap();
     std::fs::create_dir_all(&db).unwrap();
     std::os::unix::fs::symlink(&target, db.join("snapshots")).unwrap();
-    let mut c = sightline(
+    let mut c = threatmap(
         &[
             "index",
             "--repo",
@@ -880,7 +880,7 @@ fn unknown_options_fail_before_any_side_effect_and_help_prints_usage() {
     let (repo, db) = (tmp.path("repo"), tmp.path("ws"));
     let stub = Stub::start();
     fixture(&repo);
-    let mut c = sightline(
+    let mut c = threatmap(
         &[
             "index",
             "--repo",
@@ -902,14 +902,14 @@ fn unknown_options_fail_before_any_side_effect_and_help_prints_usage() {
         let out = run(plain(&[cmd, "--help"]));
         let usage = String::from_utf8(out.stdout).unwrap();
         assert!(
-            usage.starts_with(&format!("usage: sightline {cmd}")),
+            usage.starts_with(&format!("usage: threatmap {cmd}")),
             "{usage}"
         );
     }
     assert!(
         String::from_utf8(run(plain(&["--help"])).stdout)
             .unwrap()
-            .contains("sightline ask")
+            .contains("threatmap ask")
     );
 }
 
@@ -957,7 +957,7 @@ fn embed_resumes_only_batches_with_the_same_input() {
         let query = serde_json::json!({"id":"q", "set":"test", "text":text, "relevant":[]});
         std::fs::write(&queries, query.to_string()).unwrap();
         let dir = tmp.0.to_str().unwrap();
-        run(sightline(
+        run(threatmap(
             &[
                 "embed",
                 "--corpus",
@@ -999,7 +999,7 @@ fn embed_rejects_zero_threads_or_batch_without_writing() {
         &p(&corpus),
     ]));
     for (flag, value) in [("--threads", "0"), ("--batch", "0")] {
-        let mut c = sightline(
+        let mut c = threatmap(
             &[
                 "embed",
                 "--corpus",
@@ -1073,7 +1073,7 @@ fn a_workspace_reached_through_a_symlink_into_the_checkout_is_refused() {
     let rev = fixture(&repo);
     std::os::unix::fs::symlink(&repo, tmp.path("link")).unwrap();
     let db = tmp.path("link").join("ws");
-    let mut c = sightline(
+    let mut c = threatmap(
         &[
             "index",
             "--repo",
@@ -1556,7 +1556,7 @@ fn contracts_deployment_files_and_configuration_are_indexed_and_tests_only_on_re
     git(&repo, &["init", "-q", "-b", "main"]);
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         "[contracts]
 dirs = [\"protocols\", \"messages\"]
 
@@ -1607,7 +1607,7 @@ exclude = [\"sandbox/drafts/**\"]
     let rev = commit_all(&repo, "corpus");
     for (ws, with_tests) in [("plain", false), ("with-tests", true)] {
         let db = tmp.path(ws);
-        let mut c = sightline(
+        let mut c = threatmap(
             &[
                 "index",
                 "--repo",
@@ -2265,7 +2265,7 @@ fn a_snapshot_with_a_full_text_index_asks_to_be_indexed_again() {
     std::fs::copy(Path::new(FTS_WORKSPACE).join(&file), db.join(&file)).unwrap();
 
     let again = format!(
-        "snapshot {} holds a full-text index that this build cannot read; run `sightline \
+        "snapshot {} holds a full-text index that this build cannot read; run `threatmap \
          index` for its revision to replace it",
         name.trim()
     );

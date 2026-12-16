@@ -82,7 +82,7 @@ fn a_rule_between_zones_covers_the_catch_all_and_judges_allowances_and_sites_by_
     district(&repo);
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &format!(
             r#"{ZONES}
 [[rules]]
@@ -133,7 +133,7 @@ members = ["service:web", "service:reports"]
 name = "private"
 members = ["service:billing"]
 "#;
-    write(&repo, ".sightline-checks.toml", zones);
+    write(&repo, ".threatmap-checks.toml", zones);
     commit_all(&repo, "zones");
     let uncovered = |r: &Value| -> Vec<String> {
         r["zones_uncovered"]["items"]
@@ -194,7 +194,7 @@ members = ["gateway:edge", "service:web"]
 name = "private"
 members = ["service:billing", "service:vault"]
 "#;
-    write(&repo, ".sightline-checks.toml", zones);
+    write(&repo, ".threatmap-checks.toml", zones);
     commit_all(&repo, "zones");
     let (code, r) = report(&["--repo", &p(&repo)]);
     assert_eq!(code, 1, "{r}");
@@ -210,7 +210,7 @@ members = ["service:billing", "service:vault"]
     // So does an accept entry, with its reason.
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &format!(
             "{zones}\n[[accept]]\nid = \"{}\"\nreason = \"admin is classified once its owners agree\"\n",
             ids[0]
@@ -323,11 +323,11 @@ fn diff_lists_what_an_edit_of_the_zones_moves() {
     let tmp = TempDir::new("zones-diff");
     let repo = tmp.path("district");
     district(&repo);
-    write(&repo, ".sightline-checks.toml", ZONES);
+    write(&repo, ".threatmap-checks.toml", ZONES);
     let base = commit_all(&repo, "zones");
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &ZONES.replace(
             "[\"service:admin\"]",
             "[\"service:admin\", \"service:vault\"]",
@@ -469,7 +469,7 @@ fn a_negated_part_that_names_nothing_at_head_is_a_finding_that_says_so() {
     district(&repo);
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "vault-callers"
 kind = "only"
@@ -512,14 +512,14 @@ fn diff_fails_on_a_new_service_in_no_zone_unless_base_classified_it() {
     let tmp = TempDir::new("zones-diff-new");
     let repo = tmp.path("district");
     district(&repo);
-    write(&repo, ".sightline-checks.toml", NAMED);
+    write(&repo, ".threatmap-checks.toml", NAMED);
     let base = commit_all(&repo, "zones");
     // Classifying the service in the pull request that adds it is too late: base's file judges.
     let classified = NAMED.replace(
         "\"service:vault\"]",
         "\"service:vault\", \"service:reports\"]",
     );
-    write(&repo, ".sightline-checks.toml", &classified);
+    write(&repo, ".threatmap-checks.toml", &classified);
     service(&repo, "reports");
     write(&repo, "services/reports/routes/daily.get.ts", HANDLER);
     let head = commit_all(&repo, "reports");
@@ -533,7 +533,7 @@ fn diff_fails_on_a_new_service_in_no_zone_unless_base_classified_it() {
     assert_eq!(new, ["service reports of district is in no zone"], "{d}");
     // Landed one pull request ahead, the classification holds the new service.
     git(&repo, &["checkout", "-q", &base]);
-    write(&repo, ".sightline-checks.toml", &classified);
+    write(&repo, ".threatmap-checks.toml", &classified);
     let ahead = commit_all(&repo, "classify reports");
     service(&repo, "reports");
     write(&repo, "services/reports/routes/daily.get.ts", HANDLER);
@@ -549,11 +549,11 @@ fn diff_says_when_base_carries_a_checks_file_that_does_not_parse() {
     district(&repo);
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         "[[zones]]\nname = \"a b\"\nmembers = [\"service:web\"]\n",
     );
     let base = commit_all(&repo, "broken zones");
-    write(&repo, ".sightline-checks.toml", ZONES);
+    write(&repo, ".threatmap-checks.toml", ZONES);
     let head = commit_all(&repo, "zones");
     let file = tmp.path("checks.toml");
     std::fs::write(&file, "").unwrap();
@@ -577,7 +577,7 @@ fn diff_says_when_base_carries_a_checks_file_that_does_not_parse() {
     assert!(
         files[0]
             .1
-            .contains("base's file does not parse (.sightline-checks.toml at ")
+            .contains("base's file does not parse (.threatmap-checks.toml at ")
             && files[0].1.contains("zones[0].name: \"a b\""),
         "{d}"
     );

@@ -86,7 +86,7 @@ export default defineEventHandler(async () => (await axios.get('http://vault:300
     );
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         "[[rules]]\nid = \"no-vault\"\nkind = \"forbid\"\nfrom = [\"service:plaza\"]\nto = [\"service:vault\"]\n\n[[accept]]\nid = \"rule:shop/no-vault:violation:shop:route:services/plaza/routes/ok.get.ts->shop:route:services/vault/routes/secret.get.ts\"\nreason = \"the declared call\"\n",
     );
     let rev = commit_all(&repo, "shop");

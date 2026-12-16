@@ -383,7 +383,7 @@ impl Workspace {
         loop {
             let name = self.current_name()?.with_context(|| {
                 format!(
-                    "no snapshot in {}; run `sightline index` first",
+                    "no snapshot in {}; run `threatmap index` first",
                     self.dir.display()
                 )
             })?;
@@ -469,7 +469,7 @@ impl Workspace {
             if format!("{e:#}").contains("unknown module name: 'fts'") {
                 anyhow!(
                     "snapshot {name} holds a full-text index that this build cannot read; run \
-                     `sightline index` for its revision to replace it"
+                     `threatmap index` for its revision to replace it"
                 )
             } else {
                 e

@@ -1,8 +1,8 @@
 # Repository conventions
 
-Repository-specific patterns live in `.sightline.toml` at the repository root. `index`, `graph`, `flows`, and `diff` read `.sightline.toml` from the target Git revision, so conventions stay versioned with the code they describe. Pass `--conventions <file>` to supply or override conventions without committing a file. Snapshots record the file's Git blob ID and source path.
+Repository-specific patterns live in `.threatmap.toml` at the repository root. `index`, `graph`, `flows`, and `diff` read `.threatmap.toml` from the target Git revision, so conventions stay versioned with the code they describe. Pass `--conventions <file>` to supply or override conventions without committing a file. Snapshots record the file's Git blob ID and source path.
 
-Sightline validates `.sightline.toml` strictly. Any unknown key, wrong value type, or unknown preset fails with the file and key name.
+Threatmap validates `.threatmap.toml` strictly. Any unknown key, wrong value type, or unknown preset fails with the file and key name.
 
 Every key is optional. Path globs match whole tracked paths. `*` matches within one path segment, `**` matches any number of segments, and `?` matches one character.
 
@@ -24,11 +24,11 @@ Every key is optional. Path globs match whole tracked paths. `*` matches within 
 | `openapi.names_operation` | OpenAPI operation extension key whose value names an operation declared by `[[operations]]`. |
 | `go.operations` | `{ type, name, method, path, scopes, command_maps }`. Go struct `type` whose composite literals form an operation table, with struct field names for `name`, `method`, `path`, and optional `scopes`. Setting `command_maps = true` reads `map[string]string` literals keyed by operation names as command maps. |
 | `egress` | `{ functions, allow }`. Opt-in network-call functions written as called (`fetch`, `$fetch`, `axios.get`) and file globs exempt from reporting (see [Egress](extraction.md#egress)). Each function may appear once. |
-| `corpus.include`, `corpus.exclude` | Path globs added to or removed from the [retrieval corpus](retrieval.md#corpus-selection-and-chunking). `.sightline.toml` itself is never indexed. |
+| `corpus.include`, `corpus.exclude` | Path globs added to or removed from the [retrieval corpus](retrieval.md#corpus-selection-and-chunking). `.threatmap.toml` itself is never indexed. |
 
 ## Complete example
 
-This `.sightline.toml` describes a `shop` repository whose services call each other with `callService(service, path, options)`, declare operations with `defineEndpoint({ name, method, path, needs })`, and store allow lists and gateway tables under `deploy/`.
+This `.threatmap.toml` describes a `shop` repository whose services call each other with `callService(service, path, options)`, declare operations with `defineEndpoint({ name, method, path, needs })`, and store allow lists and gateway tables under `deploy/`.
 
 ```toml
 name = "shop"
@@ -111,4 +111,4 @@ With this configuration:
 - `{ "listener": "listener:public", "path": "/orders", "backend": "backend/orders/http" }` in `deploy/gateways.json` makes `gateway:public` expose that route.
 - Routes in a service with `server/middleware/sidecar.ts` pass `sidecar-token`, modules calling `assertCaller(event)` pass `own-assertion`, and modules calling `defineHandler({ region: 'eu', ... })` pass `region-check`.
 - `$fetch('http://orders:3000/orders')` in a route of `checkout` becomes an unresolved `egress.call` site.
-- Renaming `callService` requires editing only the code and `.sightline.toml`.
+- Renaming `callService` requires editing only the code and `.threatmap.toml`.

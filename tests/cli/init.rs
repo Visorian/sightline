@@ -6,8 +6,8 @@ use std::fs;
 const MODEL: &str = "docs/threat-model";
 const INDEX: &str = "docs/threat-model/README.md";
 const STORE: &str = "docs/threat-model/TM-02-service-store.md";
-const POLICY: &str = ".sightline-checks.toml";
-const CONFIG: &str = ".sightline.toml";
+const POLICY: &str = ".threatmap-checks.toml";
+const CONFIG: &str = ".threatmap.toml";
 
 fn project(repo: &Path) {
     fs::create_dir_all(repo).unwrap();
@@ -206,7 +206,7 @@ fn refuses_symlinks_before_writing_draft_files() {
     assert!(!shop.join(CONFIG).exists());
     assert!(!outside.join("threat-model").exists());
     fs::remove_file(shop.join("docs")).unwrap();
-    for out in ["../outside/model", ".git/model", ".sightline.toml/model"] {
+    for out in ["../outside/model", ".git/model", ".threatmap.toml/model"] {
         let mut command = draft(&shop);
         command.args(["--out", out]);
         fails(command);

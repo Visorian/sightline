@@ -1,6 +1,6 @@
 # Maintaining a threat model
 
-Start with [a draft](init.md). Keep the scope, shared assets and overall architecture in `docs/threat-model/README.md` under `## Scope`, `## Assets` and `## Architecture`. Sightline flags empty sections and unanswered starter questions during review. Give each decision a separate Markdown file in the same directory. The directory holds only these regular files, up to 63 decisions and the README. Each file may contain up to 64,000 bytes, with a combined limit of 256,000 bytes including generated content.
+Start with [a draft](init.md). Keep the scope, shared assets and overall architecture in `docs/threat-model/README.md` under `## Scope`, `## Assets` and `## Architecture`. Threatmap flags empty sections and unanswered starter questions during review. Give each decision a separate Markdown file in the same directory. The directory holds only these regular files, up to 63 decisions and the README. Each file may contain up to 64,000 bytes, with a combined limit of 256,000 bytes including generated content.
 
 ## Review a decision
 
@@ -80,17 +80,17 @@ An accepted risk record never suppresses a finding. If the team also approves a 
 ## Run the review
 
 ```nu
-sightline model --repo . --checks .sightline-checks.toml --sync
-sightline impact --repo . --base origin/main --head HEAD
-sightline flows --repo . --check
+threatmap model --repo . --checks .threatmap-checks.toml --sync
+threatmap impact --repo . --base origin/main --head HEAD
+threatmap flows --repo . --check
 ```
 
-1. Run `model --sync` after editing. It rebuilds the inline Mermaid diagrams and the README index from the flow tables, titles and summaries. Keep your text above the final `<!-- sightline:start -->` marker. Commit the generated blocks with the decisions. No SVG files are needed.
+1. Run `model --sync` after editing. It rebuilds the inline Mermaid diagrams and the README index from the flow tables, titles and summaries. Keep your text above the final `<!-- threatmap:start -->` marker. Commit the generated blocks with the decisions. No SVG files are needed.
 2. Run `model` without `--sync` in CI to report stale diagrams and other gaps without writing. It reads the working copy under `--repo` or the current directory. With `--repo` it also checks mappings against tracked paths at HEAD. Use `--checks` to validate references in a local checks file and `--json` to see the review date, parsed decisions and gaps.
 3. On each PR, run [impact](impact.md) against the trusted target. Check each affected claim, including changes to tests. Update the design, mapping and verification evidence together or record why the claim still holds. Have someone other than the author review decisions. Record unknown coverage and unavailable reviews separately from completed reviews with no findings.
 4. Run `model` and `flows --check` on a schedule as well. A deadline can pass between commits. Revisit assumptions after incidents, technology changes and changes to business scope. Keep the decision and evidence with the revision reviewed.
 
-`model` exits `0` for complete records, `1` for review gaps and `2` for errors such as invalid mapping syntax. Dates use `YYYY-MM-DD`. Deadlines fall at the start of the named UTC day. Sightline flags future review dates, duplicate fields and overdue decisions. It cannot verify an approver's authority, the adequacy of a mitigation or the truth of a claim. For an existing [single-file model](impact.md#map-the-boundaries), pass `--threat-model docs/threat-model.md` explicitly. Only directory models support `--sync`.
+`model` exits `0` for complete records, `1` for review gaps and `2` for errors such as invalid mapping syntax. Dates use `YYYY-MM-DD`. Deadlines fall at the start of the named UTC day. Threatmap flags future review dates, duplicate fields and overdue decisions. It cannot verify an approver's authority, the adequacy of a mitigation or the truth of a claim. For an existing [single-file model](impact.md#map-the-boundaries), pass `--threat-model docs/threat-model.md` explicitly. Only directory models support `--sync`.
 
 ## Standards alignment
 

@@ -53,7 +53,7 @@ fn skip_subject(raw: &str) -> bool {
 }
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline queries --repo <checkout> --corpus <dir> --out <queries.jsonl> [--commits 300] [--max-changed 12] [--questions <authored.jsonl>]",
+    usage: "usage: threatmap queries --repo <checkout> --corpus <dir> --out <queries.jsonl> [--commits 300] [--max-changed 12] [--questions <authored.jsonl>]",
     options: &[
         "repo",
         "corpus",
