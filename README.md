@@ -6,11 +6,17 @@
 
 **Find the calls your threat model misses.** Threatmap traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
 
-**What leaves your workstation when you switch embedding providers?** In [Threatmap's own model](docs/threat-model/README.md), the hosted profile sends code chunks and uncached queries to OpenRouter. The snapshot stays local.
+**What crosses the trust boundary during code search?** [Threatmap's own model](docs/threat-model/README.md) uses STRIDE to examine two high-impact threats involving information disclosure. The blue arrows trace the requests to each embedding provider.
 
-![Threatmap compares local and hosted embeddings. Dashed pink lines show the loopback calls replaced by the two green HTTPS calls to OpenRouter. Git, the snapshot and the MCP client stay on the workstation.](docs/threat-model.svg)
+<picture>
+  <source media="(max-width: 720px)" srcset="docs/threat-model-mobile.svg">
+  <img src="docs/threat-model.svg" alt="TM-01-T1 covers API key exposure. TM-01-C1 keeps the key off loopback by default. TM-02-T1 covers disclosure of private code and queries to OpenRouter over HTTPS. TM-02-C1 requires the operator to review inputs before sharing. Both threats have high impact.">
+</picture>
 
-Compare the [local](docs/threat-model/TM-01-local.md) and [hosted](docs/threat-model/TM-02-hosted.md) decisions, or [rebuild this diagram](docs/diagram.md#compare-embedding-profiles) with diagram-canvas.
+- [TM-01-T1 · API key exposure](docs/threat-model/TM-01-local.md#threats-and-controls). The local model receives code and queries over loopback. Threatmap omits the cloud API key by default.
+- [TM-02-T1 · Source code and query exposure](docs/threat-model/TM-02-hosted.md#threats-and-controls). The default hosted profile sends file paths, code chunks and uncached queries to OpenRouter. File filters don't cover queries.
+
+[Rebuild the diagram with diagram-canvas](docs/diagram.md#compare-embedding-profiles)
 
 ## Try it in a checkout
 

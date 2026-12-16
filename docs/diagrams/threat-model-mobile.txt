@@ -1,0 +1,15 @@
+# layout: architecture
+[[TM-01: TM-01-T1 · API key exposure]]
+[local-client: TM-01-C1 · Omit API key]
+local: Threatmap · Local
+[[TM-01-model: Local process · Loopback]]
+local-model: Local model
+
+[[TM-02: TM-02-T1 · Code or query exposure]]
+[hosted-client: TM-02-C1 · Review inputs]
+hosted: Threatmap · Hosted
+[[TM-02-model: External trust boundary]]
+hosted-model: OpenRouter [ext]
+
+TM-01 => TM-01-model: HTTP · Code or query
+TM-02 => TM-02-model: HTTPS · Code or query
