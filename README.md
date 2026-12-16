@@ -1,7 +1,7 @@
 # Threatmap
 
-[![Crates.io version](https://img.shields.io/crates/v/threatmap?labelColor=263450&color=4758be)](https://crates.io/crates/threatmap)
-[![Crates.io downloads in the last 90 days](https://img.shields.io/crates/dr/threatmap?label=downloads%2F90d&labelColor=263450&color=087d71)](https://crates.io/crates/threatmap)
+[![Latest release](https://img.shields.io/github/v/release/Visorian/threatmap?label=version&labelColor=263450&color=4758be)](https://github.com/Visorian/threatmap/releases/latest)
+[![GitHub release downloads](https://img.shields.io/github/downloads/Visorian/threatmap/total?label=release%20downloads&labelColor=263450&color=087d71)](https://github.com/Visorian/threatmap/releases)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/Visorian/threatmap?label=OpenSSF%20Scorecard&labelColor=263450&color=4758be)](https://scorecard.dev/viewer/?uri=github.com/Visorian/threatmap)
 
 **Find the calls your threat model misses.** Threatmap traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
@@ -17,7 +17,7 @@ Compare the [local](docs/threat-model/TM-01-local.md) and [hosted](docs/threat-m
 Install with Cargo or [download a Linux x86_64 binary](https://github.com/Visorian/threatmap/releases/latest).
 
 ```nu
-cargo install threatmap --locked
+cargo install --locked --git https://github.com/Visorian/threatmap.git --tag v0.6.1
 ```
 
 Run these commands at the root of a Git repository. Both [builds](#builds) read committed files offline, without an index or API key.
