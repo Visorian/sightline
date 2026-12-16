@@ -221,7 +221,7 @@ fn check_rows(rows: &[Vec<f32>], width: &Mutex<Option<usize>>) -> Result<()> {
 }
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline embed --corpus <dir> --queries <queries.jsonl> --label <name> --out <dir> --endpoint <url> --model <name> [--key-env VAR] [--batch 32] [--threads 4] [--doc-prefix s] [--doc-suffix s] [--query-prefix s] [--max-chars 8000] [--limit n] [--skip-chunks 1]",
+    usage: "usage: threatmap embed --corpus <dir> --queries <queries.jsonl> --label <name> --out <dir> --endpoint <url> --model <name> [--key-env VAR] [--batch 32] [--threads 4] [--doc-prefix s] [--doc-suffix s] [--query-prefix s] [--max-chars 8000] [--limit n] [--skip-chunks 1]",
     options: &[
         "corpus",
         "queries",

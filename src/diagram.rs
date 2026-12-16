@@ -18,7 +18,7 @@ mod canvas;
 const OVERVIEW: &str = "00-overview";
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline diagram --repo [<name>=]<checkout> [--head HEAD] [--base <rev>]
+    usage: "usage: threatmap diagram --repo [<name>=]<checkout> [--head HEAD] [--base <rev>]
                           [--threat-model <path>] [--conventions <file>] [--checks <file>]
                           [--from <selector>] [--to <selector>] --out <directory|file.svg|file.html>
                           [--canvas <canvas.js>]

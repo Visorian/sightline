@@ -17,7 +17,7 @@ A `callers:` selector must name either a function declaration or a `const` bound
 
 ## Reachability for `callers:`
 
-Sightline finds every module that may reach the target function as a fixpoint:
+Threatmap finds every module that may reach the target function as a fixpoint:
 
 1. The defining module.
 2. Every module that imports, re-exports, or loads a module that leaks the function.
@@ -28,7 +28,7 @@ Sightline finds every module that may reach the target function as a fixpoint:
    - A dynamic load with a non-literal argument, `createRequire`, `require` used as a value, `import.meta.glob`, a syntax error, or an escaped identifier.
 4. Every tracked JS/TS-family file that evidence does not parse and that mentions the function. This covers `.vue`, `.svelte`, `.astro`, `.mdx`, `.html`, `.htm`, and parsed file types above the size limit.
 
-If a bare or scoped specifier matches one tracked file under `compilerOptions.baseUrl` of a tracked `tsconfig*.json` in an ancestor directory, Sightline resolves an `import` or load to that file normally. If it matches multiple files across base URLs, or appears in `export ... from` through a `baseUrl`, Sightline treats it as unfollowed.
+If a bare or scoped specifier matches one tracked file under `compilerOptions.baseUrl` of a tracked `tsconfig*.json` in an ancestor directory, Threatmap resolves an `import` or load to that file normally. If it matches multiple files across base URLs, or appears in `export ... from` through a `baseUrl`, Threatmap treats it as unfollowed.
 
 A module or file mentions the function when it contains any exported name of the function as a whole word (with identifier escapes decoded). It also counts as a mention when an unfollowed specifier (`import`, `export ... from`, `import()`, `require()`, or `import x = require()`) ends with the stem of a leaking module. In unparsed files and lines with syntax errors, a stem matches inside a quoted path after `/` or an alias sigil as the last segment (with or without an extension, or before `/index`). Stems are the filenames without extension (or parent directory name for `index.*`) of the defining module and every leaking module. Stems in ordinary text, comments, URLs, or bare quoted words do not count.
 
@@ -37,7 +37,7 @@ A module or file mentions the function when it contains any exported name of the
 Each candidate module contributes to the digest in one of two ways:
 
 - **Argument shape.** When every path from the module to the function is a proven binding used only in direct calls, the module contributes each call's path and argument shape. Proven bindings are resolved imports, the function's own name in its defining module, auto-imports (through `as`, `satisfies`, `!`, parentheses, `await`, and comma sequences such as `(0, send)(...)`), and namespace imports or `export * as` used only in direct member calls (`ns.send(...)`).
-- **Blob ID.** Sightline pins every other candidate by its full Git blob ID and prints the reason in `sightline evidence`. Pin reasons are a value use of the function, a dynamic load of a leaking module, an unresolved import, an import from a leaking importer, an unparsed file, or an escaped identifier.
+- **Blob ID.** Threatmap pins every other candidate by its full Git blob ID and prints the reason in `threatmap evidence`. Pin reasons are a value use of the function, a dynamic load of a leaking module, an unresolved import, an import from a leaking importer, an unparsed file, or an escaped identifier.
 
 A module leaks the function (making its own importers candidates) when it re-exports the function in any form, including `export *` and namespace re-exports. A pinned module also leaks when it can pass the function onward:
 
@@ -48,7 +48,7 @@ A module leaks the function (making its own importers candidates) when it re-exp
 
 A module pinned only because it loads a module uncertainly and calls `m.send(...)` directly remains pinned without leaking to its importers. Test and fixture files follow the same rules. Unparsed files, syntax-error modules mentioning the function, modules with escaped identifiers, and pinned modules containing a loader always leak.
 
-For evidence alone, Sightline also parses test and fixture paths, oversized files, and `.tsx`, `.jsx`, `.cts`, and `.cjs` files, leaving the interface graph unchanged. Declaration files (`.d.ts`) are skipped. Searching unparsed files runs `git grep` with color and path quoting disabled and NUL-separated output, failing on malformed lines.
+For evidence alone, Threatmap also parses test and fixture paths, oversized files, and `.tsx`, `.jsx`, `.cts`, and `.cjs` files, leaving the interface graph unchanged. Declaration files (`.d.ts`) are skipped. Searching unparsed files runs `git grep` with color and path quoting disabled and NUL-separated output, failing on malformed lines.
 
 ## Argument shapes and hashing
 
@@ -60,11 +60,11 @@ Calls are hashed by argument shape rather than raw text:
 - Objects preserve each key and its value's shape in source order. Arrays preserve elements. Calls preserve the callee and arguments.
 - Functions, arrow functions, and methods hash as `<fn/N>` (`N` being parameter count) without their bodies, except immediately invoked functions, whose bodies hash in full.
 - Other expressions keep their operators and structure, so changing `'/a'` to `` `/a/${id}` ``, `base + '/a'`, or a variable changes the digest.
-- Sightline ignores comments, whitespace, parentheses, trailing commas, statement-ending semicolons, type arguments, and type assertions (`as`, `satisfies`, `!`).
+- Threatmap ignores comments, whitespace, parentheses, trailing commas, statement-ending semicolons, type arguments, and type assertions (`as`, `satisfies`, `!`).
 
 Because argument shapes do not inspect variable definitions or callback bodies (`send(app, path)` hashes as `(app,path)`, and `register({ path: '/a', handle: async (e) => { ... } })` hashes as `({path:"/a",handle:<fn/1>})`), add `file:` evidence on the calling module whenever the accept reason depends on what a variable holds or what a callback does.
 
-Sightline hashes sorted, length-prefixed records of `(path, "call", shape)` and `(path, "blob", blob_id)`. Moving a call to another file changes the digest; shifting lines inside the same file does not.
+Threatmap hashes sorted, length-prefixed records of `(path, "call", shape)` and `(path, "blob", blob_id)`. Moving a call to another file changes the digest; shifting lines inside the same file does not.
 
 ## Blind spots
 
@@ -76,7 +76,7 @@ Sightline hashes sorted, length-prefixed records of `(path, "call", shape)` and 
 - Project aliases whose specifier contains neither the module's last path segment nor an exported name (such as a `tsconfig` `paths` alias `#h`).
 - What a receiver module does with a function passed to it as an argument (the passing module is pinned, the receiver is not).
 - Functions stored in shared state (`globalThis.send = send`, `window`, registries, dependency containers); tracking stops at the storing module, which is pinned as a value use.
-- Callers of a forwarding wrapper (`export const relay = (...a) => send(...a)`); Sightline records `(...a)` and does not follow `relay`'s callers.
+- Callers of a forwarding wrapper (`export const relay = (...a) => send(...a)`); Threatmap records `(...a)` and does not follow `relay`'s callers.
 - Whether syntax-error lines mentioning the function actually reach it; the module is pinned whole and leaks even if it contains types only.
 
 Pin affected files directly with `file:` when any of these apply.
@@ -87,20 +87,20 @@ Digests require Git blobs and syntax trees, so only `--repo` sources compute the
 
 When a digest differs or a selector matches nothing at the checked revision, the accept entry holds no findings. Every finding it names stays `active`, reports which evidence changed under `not_accepted` (in text output, `not accepted (...)`), and fails as unaccepted. The entry still counts its named findings, so it is not marked stale. `--baseline` never masks a finding that the baseline listed as accepted, so neither a lapsed entry nor a deleted one falls back into the baseline.
 
-`sightline diff` computes digests at base and head. A finding that base's accept entry held and no longer holds at head appears as `unaccepted` and counts as new for `--fail-on-new`. When `.sightline.toml` changes, Sightline also evaluates head under base's conventions (because auto-imports depend on the `nitro` preset) and reports any accepted finding whose evidence fails there as `unaccepted` hidden evidence.
+`threatmap diff` computes digests at base and head. A finding that base's accept entry held and no longer holds at head appears as `unaccepted` and counts as new for `--fail-on-new`. When `.threatmap.toml` changes, Threatmap also evaluates head under base's conventions (because auto-imports depend on the `nitro` preset) and reports any accepted finding whose evidence fails there as `unaccepted` hidden evidence.
 
 ## Generating digests
 
-`sightline evidence` computes the current digests for every `[[accept]]` entry that carries `evidence`, or for one entry selected with `--accept <id>`. It accepts `--repo`, `--conventions`, and `--checks` like `flows --check`.
+`threatmap evidence` computes the current digests for every `[[accept]]` entry that carries `evidence`, or for one entry selected with `--accept <id>`. It accepts `--repo`, `--conventions`, and `--checks` like `flows --check`.
 
-Write the desired selectors with empty string values in `.sightline-checks.toml`, run `sightline evidence`, and paste the printed `evidence = { ... }` line back into the entry:
+Write the desired selectors with empty string values in `.threatmap-checks.toml`, run `threatmap evidence`, and paste the printed `evidence = { ... }` line back into the entry:
 
 ```nu
-sightline evidence --repo ~/src/shop --accept unresolved:2b7e51a09c4d8f36
+threatmap evidence --repo ~/src/shop --accept unresolved:2b7e51a09c4d8f36
 ```
 
 ```toml
-# .sightline-checks.toml at 4f1c0b9e2d7a83f56c1e09b3d7f25a3f9a0c5d7e: accept[2]
+# .threatmap-checks.toml at 4f1c0b9e2d7a83f56c1e09b3d7f25a3f9a0c5d7e: accept[2]
 id = "unresolved:2b7e51a09c4d8f36"
 # callers:services/plaza/lib/send.ts#send pins 2 modules by shape (2 references) and 1 file by blob
 #   services/plaza/routes/orders.post.ts shape: 1 reference at line 4
@@ -109,4 +109,4 @@ id = "unresolved:2b7e51a09c4d8f36"
 evidence = { "callers:services/plaza/lib/send.ts#send" = "3f9a0c5d7e21b84f6a0d93c1e57b2f48d6a1c09e3b75f2d84a6c1e09b3d7f25a", "file:services/plaza/lib/routing.ts" = "a41d7c09e3b5f2d84a6c1e09b3d7f25a3f9a0c5d" }
 ```
 
-Comments above each `callers:` digest list up to 20 modules pinned by shape (with call line numbers) and up to 20 files pinned by blob (with pin reasons), followed by any remaining count. Pinning zero modules produces a valid digest. If any selector matches nothing at the revision, Sightline prints an empty digest with an explanation comment and exits `1`.
+Comments above each `callers:` digest list up to 20 modules pinned by shape (with call line numbers) and up to 20 files pinned by blob (with pin reasons), followed by any remaining count. Pinning zero modules produces a valid digest. If any selector matches nothing at the revision, Threatmap prints an empty digest with an explanation comment and exits `1`.

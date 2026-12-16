@@ -1,4 +1,4 @@
-//! Repository conventions: the names a target's `.sightline.toml`, or `--conventions`, gives drive
+//! Repository conventions: the names a target's `.threatmap.toml`, or `--conventions`, gives drive
 //! the rules, the presets run on their own without one, and a malformed file fails naming the
 //! file and the key.
 
@@ -23,7 +23,7 @@ fn init(repo: &Path) {
     git(repo, &["init", "-q", "-b", "main"]);
 }
 
-/// `sightline graph` of `repo` at HEAD with `args`, as JSON values.
+/// `threatmap graph` of `repo` at HEAD with `args`, as JSON values.
 pub(crate) fn graph(repo: &Path, args: &[&str]) -> Vec<Value> {
     let mut all = vec!["graph", "--repo", repo.to_str().unwrap()];
     all.extend(args);
@@ -78,7 +78,7 @@ fn a_client_function_renamed_in_code_and_conventions_keeps_its_edge() {
     init(&repo);
     service(&repo, "services/orders", &["order/[id].get.ts"]);
     service(&repo, "services/shop", &[]);
-    write(&repo, ".sightline.toml", &client("callService"));
+    write(&repo, ".threatmap.toml", &client("callService"));
     write(&repo, "services/shop/lib/orders.ts", &caller("callService"));
     commit_all(&repo, "callService");
     let before = edges(&graph(&repo, &[]), "invoke.client");
@@ -90,7 +90,7 @@ fn a_client_function_renamed_in_code_and_conventions_keeps_its_edge() {
     );
 
     // The function is renamed: only the conventions tell the graph its new name.
-    write(&repo, ".sightline.toml", &client("invokeService"));
+    write(&repo, ".threatmap.toml", &client("invokeService"));
     write(
         &repo,
         "services/shop/lib/orders.ts",
@@ -212,11 +212,11 @@ fn a_malformed_conventions_file_fails_naming_the_file_and_the_key() {
     }
 
     // A committed file is named by its path and revision; `index` fails before writing.
-    write(&repo, ".sightline.toml", "presets = [\"grpc\"]\n");
+    write(&repo, ".threatmap.toml", "presets = [\"grpc\"]\n");
     let rev = commit_all(&repo, "bad conventions");
     let err = fails(plain(&["graph", "--repo", repo.to_str().unwrap()]));
     assert!(
-        err.contains(&format!(".sightline.toml at {rev}: presets: ")),
+        err.contains(&format!(".threatmap.toml at {rev}: presets: ")),
         "{err}"
     );
     #[cfg(feature = "full")]
@@ -229,7 +229,7 @@ fn a_malformed_conventions_file_fails_naming_the_file_and_the_key() {
             "--db",
             db.to_str().unwrap(),
         ]));
-        assert!(err.contains(".sightline.toml at "), "{err}");
+        assert!(err.contains(".threatmap.toml at "), "{err}");
         assert!(!db.join("current").exists());
     }
 }
@@ -240,7 +240,7 @@ fn storefront(repo: &Path) -> String {
     init(repo);
     write(
         repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         r#"[services]
 extend_dir_name = true
 
@@ -418,7 +418,7 @@ fn the_service_id_is_read_from_the_whole_key_that_carries_a_string() {
     init(&repo);
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         "[services]\nid = { file = \"service.ts\", key = \"SERVICE_NAME\" }\n",
     );
     service(&repo, "services/orders", &["index.get.ts"]);
@@ -451,7 +451,7 @@ fn trust_lines_may_assign_with_equals_and_name_callers_in_any_case() {
     init(&repo);
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         "[trust]\nfile = \"keys.env\"\nprefix = \"TRUST_\"\noptional_marker = \"# optional\"\n",
     );
     service(&repo, "services/ledger", &["index.get.ts"]);

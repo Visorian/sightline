@@ -1,5 +1,5 @@
 {
-  description = "sightline: code and operations context engine";
+  description = "threatmap: code and operations context engine";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   outputs = { nixpkgs, ... }:
     let

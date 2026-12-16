@@ -5,8 +5,8 @@ use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-const START: &str = "<!-- sightline:start -->";
-const END: &str = "<!-- sightline:end -->";
+const START: &str = "<!-- threatmap:start -->";
+const END: &str = "<!-- threatmap:end -->";
 
 pub(super) fn authored(text: &str, overview: bool) -> Result<&str> {
     let Some((body, tail)) = text.split_once(START) else {

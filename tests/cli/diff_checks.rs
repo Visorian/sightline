@@ -38,7 +38,7 @@ fn operation(scopes: &str) -> String {
 /// forbid `plaza` to reach `vault`.
 fn base(repo: &Path) -> String {
     init(repo, &format!("{CONVENTIONS}{OPERATIONS}"));
-    write(repo, ".sightline-checks.toml", CHECKS);
+    write(repo, ".threatmap-checks.toml", CHECKS);
     for s in ["plaza", "vault", "ledger"] {
         service(repo, s);
     }
@@ -122,7 +122,7 @@ fn an_expired_acceptance_counts_as_new_until_renewed_in_the_trusted_policy() {
     let policy = |expires| {
         write(
             &repo,
-            ".sightline-checks.toml",
+            ".threatmap-checks.toml",
             &format!(
                 "{CHECKS}\n[[accept]]\nid = \"{id}\"\nreason = \"migration\"\nowner = \"Custodians\"\nexpires = \"{expires}\"\n"
             ),
@@ -159,7 +159,7 @@ fn a_pull_request_that_edits_the_checks_file_is_judged_by_bases() {
         "services/plaza/routes/home.get.ts",
         &calling("vault", "/secret"),
     );
-    write(&repo, ".sightline-checks.toml", "");
+    write(&repo, ".threatmap-checks.toml", "");
     let second = commit_all(&repo, "call vault and drop the rule");
     let (code, d) = diff(&repo, &first, &second);
     assert_eq!(code, 1, "{d}");
@@ -197,7 +197,7 @@ fn a_client_deleted_from_the_conventions_shows_the_calls_it_hides_and_the_violat
     );
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         &format!(
             "[services]\nid = {{ file = \"service.ts\", key = \"SERVICE_NAME\" }}\n{OPERATIONS}"
         ),
@@ -241,7 +241,7 @@ fn a_client_renamed_in_code_and_conventions_hides_nothing() {
     );
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         &format!("{CONVENTIONS}{OPERATIONS}").replace("callService", "invokeService"),
     );
     let second = commit_all(&repo, "rename the client");
@@ -254,7 +254,7 @@ fn a_client_renamed_in_code_and_conventions_hides_nothing() {
     assert!(
         files[0]
             .1
-            .starts_with("`.sightline.toml`; head is also read"),
+            .starts_with("`.threatmap.toml`; head is also read"),
         "{files:?}"
     );
 }
@@ -318,7 +318,7 @@ fn a_head_removing_the_routes_a_pattern_names_leaves_its_selector_naming_nothing
     base(&repo);
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         "[[rules]]\nid = \"no-secret\"\nkind = \"forbid\"\nfrom = [\"service:plaza\"]\n\
          to = [\"path:GET /secret/**\"]\n",
     );
@@ -351,7 +351,7 @@ fn a_dynamic_call_of_a_client_dropped_from_the_conventions_is_hidden_and_counts(
     let gone = "hidden:calls:invoke.client:shop:route:a.ts->shop:route:b.ts@a.ts";
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         &format!("{CHECKS}\n[[accept]]\nid = \"{gone}\"\nreason = \"old edit\"\n"),
     );
     let first = commit_all(&repo, "base");
@@ -364,7 +364,7 @@ fn a_dynamic_call_of_a_client_dropped_from_the_conventions_is_hidden_and_counts(
 })
 ",
     );
-    write(&repo, ".sightline.toml", CONVENTIONS);
+    write(&repo, ".threatmap.toml", CONVENTIONS);
     let second = commit_all(&repo, "dynamic call, client dropped");
     let (code, d) = diff(&repo, &first, &second);
     assert_eq!(code, 1, "{d}");
@@ -453,7 +453,7 @@ fn a_conventions_edit_that_stops_reading_an_allow_list_hides_its_entries() {
     // Head reads one of the two unchanged allow lists; base's conventions read both.
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         &format!("{CONVENTIONS}{OPERATIONS}").replace(".ops/*.json", ".ops/vault.json"),
     );
     let second = commit_all(&repo, "read the vault allow list only");

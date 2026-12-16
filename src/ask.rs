@@ -1,4 +1,4 @@
-//! `sightline ask`: rank the current snapshot against a question or a change description and
+//! `threatmap ask`: rank the current snapshot against a question or a change description and
 //! print a context pack.
 
 use crate::embed::Client;
@@ -118,7 +118,7 @@ fn query_vector(ws: &Workspace, meta: &Meta, input: &str) -> Result<Vec<f32>> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
-    // Threads of one `sightline mcp` process share the pid and may read the same nanosecond.
+    // Threads of one `threatmap mcp` process share the pid and may read the same nanosecond.
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = ws.path(&[
@@ -149,8 +149,8 @@ fn query_vector(ws: &Workspace, meta: &Meta, input: &str) -> Result<Vec<f32>> {
     result
 }
 
-const USAGE: &str = "usage: sightline ask \"question\" --db <workspace> [--budget 2000] [--json]
-       sightline ask --change \"description\" --db <workspace> [--budget 2000] [--json]
+const USAGE: &str = "usage: threatmap ask \"question\" --db <workspace> [--budget 2000] [--json]
+       threatmap ask --change \"description\" --db <workspace> [--budget 2000] [--json]
   [--list <n>]     reserve room for up to n (0) further ranked files, listed by path and lines
                    of their best window after the excerpts
   [--packer score|edges|edges:<k>]  file order for a question: cosine (default), or score

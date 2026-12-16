@@ -25,7 +25,7 @@ fn review(repo: &Path) -> String {
     git(repo, &["init", "-q", "-b", "main"]);
     write(
         repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         &format!(
             "{CLIENT_CONVENTIONS}
 [[operations]]
@@ -458,7 +458,7 @@ fn a_multibyte_character_after_the_service_id_does_not_break_indexing() {
     git(&repo, &["init", "-q", "-b", "main"]);
     write(
         &repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         "[services]\nid = { file = \"service.ts\", key = \"SERVICE_NAME\" }\n",
     );
     service(&repo, "services/ledger", &["index.get.ts"]);
@@ -559,7 +559,7 @@ fn source_files_above_the_corpus_size_limit_are_not_parsed_for_the_graph() {
     let repo = tmp.path("repo");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
-    write(&repo, ".sightline.toml", CLIENT_CONVENTIONS);
+    write(&repo, ".threatmap.toml", CLIENT_CONVENTIONS);
     service(&repo, "services/ledger", &["transfers.get.ts"]);
     service(&repo, "services/storefront", &[]);
     // Larger than the corpus limit (450,000 bytes): only JSON and YAML documents may be.

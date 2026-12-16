@@ -1,5 +1,5 @@
-//! The interface graph: one fixture per extraction rule through `sightline graph`, and flows and
-//! the consistency report across three indexed fixture repositories through `sightline flows`.
+//! The interface graph: one fixture per extraction rule through `threatmap graph`, and flows and
+//! the consistency report across three indexed fixture repositories through `threatmap flows`.
 
 use super::*;
 
@@ -40,7 +40,7 @@ dirs = ["schemas"]
 pub(crate) fn platform(repo: &Path) -> String {
     std::fs::create_dir_all(repo).unwrap();
     git(repo, &["init", "-q", "-b", "main"]);
-    write(repo, ".sightline.toml", PLATFORM_CONVENTIONS);
+    write(repo, ".threatmap.toml", PLATFORM_CONVENTIONS);
     write(
         repo,
         "package.json",
@@ -309,7 +309,7 @@ pub(crate) fn cli(repo: &Path) -> String {
     git(repo, &["init", "-q", "-b", "main"]);
     write(
         repo,
-        ".sightline.toml",
+        ".threatmap.toml",
         "[go.operations]
 type = \"Endpoint\"
 name = \"ID\"
@@ -370,7 +370,7 @@ var commandPaths = map[string]string{
     commit_all(repo, "cli")
 }
 
-/// The graph `sightline graph` prints for `repo` at HEAD. Every edge and unresolved site cites a
+/// The graph `threatmap graph` prints for `repo` at HEAD. Every edge and unresolved site cites a
 /// path and an inclusive line range.
 pub(crate) struct Lines {
     pub(crate) nodes: Vec<Value>,

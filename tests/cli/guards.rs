@@ -275,7 +275,7 @@ fn guard_edges_change_no_flow_built_in_finding_or_other_rule() {
     );
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         r#"[[rules]]
 id = "ledger-billing"
 kind = "forbid"
@@ -444,7 +444,7 @@ fn a_guarded_rule_reports_each_route_of_its_scope_no_listed_guard_covers() {
     let tmp = TempDir::new("guards-rule");
     let repo = tmp.path("harbor");
     harbor(&repo, &format!("{CONVENTIONS}{GUARDS}"));
-    write(&repo, ".sightline-checks.toml", RULES);
+    write(&repo, ".threatmap-checks.toml", RULES);
     commit_all(&repo, "rules");
     let (code, r) = report(&["--repo", repo.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -482,7 +482,7 @@ fn a_guarded_rule_reports_each_route_of_its_scope_no_listed_guard_covers() {
         "{RULES}\n[[accept]]\nid = \"{}\"\nreason = \"the status route is public\"\n",
         id("plaza-guarded", STATUS)
     );
-    write(&repo, ".sightline-checks.toml", &accept);
+    write(&repo, ".threatmap-checks.toml", &accept);
     commit_all(&repo, "accept the status route");
     let (code, r) = report(&["--repo", repo.to_str().unwrap()]);
     assert_eq!(code, 1);
@@ -546,7 +546,7 @@ fn diff_lists_a_removed_guard_call_and_the_violation_it_leaves() {
     let tmp = TempDir::new("guards-diff");
     let repo = tmp.path("harbor");
     harbor(&repo, &format!("{CONVENTIONS}{GUARDS}"));
-    write(&repo, ".sightline-checks.toml", RULES);
+    write(&repo, ".threatmap-checks.toml", RULES);
     let base = commit_all(&repo, "rules");
     write(&repo, "services/plaza/routes/profile.get.ts", HANDLER);
     let head = commit_all(&repo, "drop the caller assertion");
@@ -583,11 +583,11 @@ fn a_guard_dropped_from_the_conventions_at_head_is_a_finding_of_its_own() {
     harbor(&repo, &format!("{CONVENTIONS}{GUARDS}"));
     write(
         &repo,
-        ".sightline-checks.toml",
+        ".threatmap-checks.toml",
         "[[rules]]\nid = \"teams\"\nkind = \"guarded\"\nscope = [\"path:POST /teams\"]\nguard = [\"team-gate\"]\n",
     );
     let base = commit_all(&repo, "rules");
-    write(&repo, ".sightline.toml", CONVENTIONS);
+    write(&repo, ".threatmap.toml", CONVENTIONS);
     let head = commit_all(&repo, "drop the guards");
     let (code, d) = diff(&repo, &base, &head);
     assert_eq!(code, 1);
@@ -927,11 +927,11 @@ from = \"packages/auth/src/staff.ts\"
     assert_eq!(
         sites,
         [
-            "guard.call at .sightline.toml:[1,1]: the guard's from names no module of the \
+            "guard.call at .threatmap.toml:[1,1]: the guard's from names no module of the \
              revision the graph reads (guards[0].from = \"packages/auth/src/missing.ts\")",
-            "guard.call at .sightline.toml:[1,1]: the guard's from names no module of the \
+            "guard.call at .threatmap.toml:[1,1]: the guard's from names no module of the \
              revision the graph reads (guards[2].from = \"packages/auth/src/staff.ts\")",
-            "guard.option at .sightline.toml:[1,1]: the guard's from names a module that exports \
+            "guard.option at .threatmap.toml:[1,1]: the guard's from names a module that exports \
              no value of the guard function's name (guards[1].from = \"packages/auth/src/verify.ts\")",
         ]
     );

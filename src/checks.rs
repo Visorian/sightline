@@ -1,7 +1,7 @@
 //! A repository's invariants: rules over the interface graph that `flows --check` and `diff`
 //! apply, and findings accepted with a written reason. The repository commits them as
-//! `.sightline-checks.toml` at its root, read from the revision being checked; `--checks <file>`
-//! overrides it. The file is kept apart from `.sightline.toml` so code owners can guard it on its
+//! `.threatmap-checks.toml` at its root, read from the revision being checked; `--checks <file>`
+//! overrides it. The file is kept apart from `.threatmap.toml` so code owners can guard it on its
 //! own, it applies to `flows` across repositories whose graph files carry no conventions, and
 //! `diff` can pin it to base.
 //!
@@ -21,7 +21,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// The checks file a revision carries at its root.
-pub const FILE: &str = ".sightline-checks.toml";
+pub const FILE: &str = ".threatmap-checks.toml";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

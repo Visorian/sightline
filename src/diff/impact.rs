@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 
 const SPEC: Spec = Spec {
-    usage: "usage: sightline impact --repo [<name>=]<checkout> --base <target> [--head HEAD]
+    usage: "usage: threatmap impact --repo [<name>=]<checkout> --base <target> [--head HEAD]
                         [--threat-model <path>] [--conventions <file>] [--checks <file>]
                         [--db|--graph [<name>=]<value> ...] [--json] [--fail-on-new]
   Compare the merge base to head. Read the repository-relative Markdown model from

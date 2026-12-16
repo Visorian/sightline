@@ -4,7 +4,7 @@
 //!
 //! A graph file is JSON lines: a header naming the format, the repository, the full revision,
 //! the conventions' blob id and the extraction rules, then the node, edge and unresolved lines
-//! `sightline graph` prints. Edges name their nodes by key, which is unique within a graph.
+//! `threatmap graph` prints. Edges name their nodes by key, which is unique within a graph.
 
 use crate::checkout::{GraphFiles, graph_with, resolve};
 use crate::checks::Checks;
@@ -391,14 +391,14 @@ fn header_of(path: &Path, line: &str) -> Result<Header> {
         .filter(|h: &Header| h.kind == "graph")
         .with_context(|| {
             format!(
-                "{} is not a sightline graph file: its first line is no graph header; write one \
-                 with `sightline graph --out`",
+                "{} is not a threatmap graph file: its first line is no graph header; write one \
+                 with `threatmap graph --out`",
                 path.display()
             )
         })?;
     if h.format != FORMAT {
         bail!(
-            "{} has graph file format {}; this sightline reads format {FORMAT}",
+            "{} has graph file format {}; this threatmap reads format {FORMAT}",
             path.display(),
             h.format
         );
@@ -406,7 +406,7 @@ fn header_of(path: &Path, line: &str) -> Result<Header> {
     if h.rules != graph::DESCRIPTION {
         bail!(
             "{} was extracted with other interface graph rules ({}); publish it again with this \
-             sightline's `graph --out`",
+             threatmap's `graph --out`",
             path.display(),
             h.rules
         );
@@ -527,7 +527,7 @@ pub fn read(path: &Path) -> Result<(Header, Graph)> {
     Ok((header, Graph::from_rows(nodes, edges, unresolved)))
 }
 
-/// The graph's node, edge and unresolved lines, as `sightline graph` prints them.
+/// The graph's node, edge and unresolved lines, as `threatmap graph` prints them.
 pub fn write_lines(out: &mut impl Write, g: &Graph) -> Result<()> {
     for n in &g.nodes {
         serde_json::to_writer(

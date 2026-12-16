@@ -1,5 +1,5 @@
 //! Accept entries pinned to evidence: the digests of files and of the call sites of functions
-//! that an entry records, which `sightline evidence` prints, and the findings it stops holding
+//! that an entry records, which `threatmap evidence` prints, and the findings it stops holding
 //! when they change or cannot be checked.
 
 use super::checks::{CONVENTIONS, HANDLER, init, listed, report, service};
@@ -64,7 +64,7 @@ fn unrecorded(selectors: &[&str]) -> String {
     format!("evidence = {{ {} }}\n", pairs.join(", "))
 }
 
-/// `sightline evidence` for `checks` at `at`: its exit code and output.
+/// `threatmap evidence` for `checks` at `at`: its exit code and output.
 fn evidence(at: &str, checks: &Path, more: &[&str]) -> (i32, String) {
     let mut args = vec!["evidence", "--repo", at, "--checks"];
     let checks = p(checks);
@@ -80,7 +80,7 @@ fn evidence(at: &str, checks: &Path, more: &[&str]) -> (i32, String) {
 }
 
 /// Records the digests `at` has into the one entry of `checks`, as one would by hand: its
-/// `evidence` line replaced by the one `sightline evidence` prints.
+/// `evidence` line replaced by the one `threatmap evidence` prints.
 fn record(at: &str, checks: &Path) {
     let (code, out) = evidence(at, checks, &[]);
     assert_eq!(code, 0, "{out}");
@@ -391,7 +391,7 @@ fn diff_fails_on_new_when_the_evidence_of_bases_accept_changes_at_head() {
     let (_, r) = report(&["--repo", &format!("{}@{first}", p(&repo))]);
     let id = site(&r)["id"].as_str().unwrap().to_string();
     // The repository's own checks file, its digests recorded with the command.
-    let checks = repo.join(".sightline-checks.toml");
+    let checks = repo.join(".threatmap-checks.toml");
     std::fs::write(&checks, entry(&id, &unrecorded(&[CALLERS]))).unwrap();
     record(&format!("{}@{first}", p(&repo)), &checks);
     let base = commit_all(&repo, "accept the site");
@@ -1033,7 +1033,7 @@ fn diff_says_which_evidence_of_an_accept_entry_its_checks_file_changed() {
     let first = shop(&repo);
     let (_, r) = report(&["--repo", &format!("{}@{first}", p(&repo))]);
     let id = site(&r)["id"].as_str().unwrap().to_string();
-    let checks = repo.join(".sightline-checks.toml");
+    let checks = repo.join(".threatmap-checks.toml");
     std::fs::write(&checks, entry(&id, &unrecorded(&[CALLERS, FILE]))).unwrap();
     record(&format!("{}@{first}", p(&repo)), &checks);
     let base = commit_all(&repo, "accept the site");
@@ -1057,7 +1057,7 @@ fn diff_says_which_evidence_of_an_accept_entry_its_checks_file_changed() {
     assert_eq!(
         what,
         format!(
-            "`.sightline-checks.toml`: accept `{id}`: evidence `{CALLERS}` changed, accept \
+            "`.threatmap-checks.toml`: accept `{id}`: evidence `{CALLERS}` changed, accept \
              `{id}`: evidence `{FILE}` removed, accept `{id}`: evidence `{vault}` added; base's \
              file judges both revisions"
         )
@@ -1205,7 +1205,7 @@ fn diff_reports_an_accept_that_holds_at_head_only_with_heads_conventions() {
     let [id] = &listed(&r, "contracts_diverged", "items")[..] else {
         panic!("{r}")
     };
-    let checks = repo.join(".sightline-checks.toml");
+    let checks = repo.join(".threatmap-checks.toml");
     std::fs::write(&checks, entry(id, &unrecorded(&[CALLERS]))).unwrap();
     record(&at, &checks);
     let base = commit_all(&repo, "accept the diverged copy");
@@ -1216,7 +1216,7 @@ fn diff_reports_an_accept_that_holds_at_head_only_with_heads_conventions() {
         &base,
         &[
             (
-                ".sightline.toml",
+                ".threatmap.toml",
                 &format!("presets = [\"dapr\", \"openapi\", \"contracts\"]\n{CONVENTIONS}"),
             ),
             (B, &caller("", "send('vault', '/b')")),

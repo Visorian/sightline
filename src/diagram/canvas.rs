@@ -27,7 +27,7 @@ pub(super) fn render(
         "--canvas requires the diagram-canvas 1.8.0 release canvas.js (SHA-256 {SHA256})"
     );
 
-    let dir = std::env::temp_dir().join(format!("sightline-diagram-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("threatmap-diagram-{}", std::process::id()));
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {

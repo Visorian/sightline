@@ -1,8 +1,8 @@
 # Repository checks
 
-A repository declares boundary rules, trust zones, and accepted findings in `.sightline-checks.toml` at its root. `flows --check` reads this file from each checked revision, and `index` stores it in the snapshot so `--db` workspaces work without a checkout. Pass `--checks <file>` to replace all per-repository checks files with one shared file, for rules kept outside a repository or spanning several repositories.
+A repository declares boundary rules, trust zones, and accepted findings in `.threatmap-checks.toml` at its root. `flows --check` reads this file from each checked revision, and `index` stores it in the snapshot so `--db` workspaces work without a checkout. Pass `--checks <file>` to replace all per-repository checks files with one shared file, for rules kept outside a repository or spanning several repositories.
 
-Keeping `.sightline-checks.toml` separate from `.sightline.toml` lets code owners protect the rules on their own, lets one checks file judge portable `--graph` files that carry no conventions, and lets `sightline diff` pin rules to the base revision.
+Keeping `.threatmap-checks.toml` separate from `.threatmap.toml` lets code owners protect the rules on their own, lets one checks file judge portable `--graph` files that carry no conventions, and lets `threatmap diff` pin rules to the base revision.
 
 ## Example
 
@@ -90,7 +90,7 @@ Rules, `flows --from` and `--to`, and `diff` share the same selector syntax.
 
 ### Validation
 
-Rule IDs may contain letters, digits, `-`, `_`, and `.`. Sightline fails with the file and key name on any of these errors:
+Rule IDs may contain letters, digits, `-`, `_`, and `.`. Threatmap fails with the file and key name on any of these errors:
 
 - Unknown keys, wrong value types, unknown rule kinds, undeclared zones, unknown HTTP methods, or accept entries without a `reason`.
 - Selectors containing only negated parts, selectors or intersection parts that match no node, empty intersections, or negated parts that match no node (exceptions that no longer narrow the rule).
@@ -133,7 +133,7 @@ Rule findings use readable IDs of the form `rule:<rule>:<status>:<identity>`. Th
 - `<repo>:<node key>` for unguarded routes in `guarded`
 - The unresolved site's ID, so accepting one dynamic call does not hide a second dynamic call added later
 
-Sightline prefixes rules from a repository's own `.sightline-checks.toml` as `<repo>/<rule id>`, so repositories can reuse rule IDs. Rules from `--checks` keep their bare `<rule id>`.
+Threatmap prefixes rules from a repository's own `.threatmap-checks.toml` as `<repo>/<rule id>`, so repositories can reuse rule IDs. Rules from `--checks` keep their bare `<rule id>`.
 
 ## Zones
 
@@ -164,10 +164,10 @@ members = ["service:**"]
 
 `[[accept]]` entries suppress specific built-in or rule findings with a written `reason`.
 
-- An accept entry in a repository's own `.sightline-checks.toml` applies only to findings from that file's rules and built-in findings citing that repository, so one repository cannot accept findings for another.
+- An accept entry in a repository's own `.threatmap-checks.toml` applies only to findings from that file's rules and built-in findings citing that repository, so one repository cannot accept findings for another.
 - An entry holding no finding fails the check as stale.
 - An unresolved site's ID includes its enclosing functions. Identical sites inside the same function receive `.2`, `.3`, and so on in order. To accept all of them, write the base ID without the numeric suffix and set `count` to the expected count. Matching a different number of findings fails the check as loose.
-- Entries starting with `hidden:` apply only to hidden evidence in `sightline diff`.
+- Entries starting with `hidden:` apply only to hidden evidence in `threatmap diff`.
 - `owner` names the accountable team or person. A quoted `expires = "YYYY-MM-DD"` requires an owner. Existing entries without a deadline remain valid.
 - At midnight UTC on the expiry date, the entry stops suppressing the finding even under `--baseline`. Required findings count against `diff --fail-on-new` and `impact --fail-on-new` even if both revisions have the same code. Both use the base policy, so a PR cannot renew its own exception. Run checks regularly even when no code changes.
 - Optional `evidence` pins an accept entry to file or caller digests so the accept lapses automatically when underlying code changes. See [Accept evidence](evidence.md).
@@ -178,9 +178,9 @@ members = ["service:**"]
 Translate a threat-model claim into a rule only when the interface graph models it. The graph covers calls between services, operations, routes, and modules, gateway exposure, declared guards, ACL allowances, and service cycles. Whether a guard validates the right identity or what data a handler modifies stays in code review.
 
 1. Map the claim's parties to selectors. "Only payments issues refunds" becomes `kind = "only"` with `allow = ["service:payments"]` and `to = ["path:POST /internal/refunds/issue"]`. "Storefront never talks to vault" becomes a service-to-service `forbid` rule, which also checks ACL allowances.
-2. Use `ref` to cite a decision or a numbered requirement, such as `ref = "TM-05-R1"`. Separate multiple references with commas. Run `sightline model --repo . --checks .sightline-checks.toml` to catch references to unknown or retired decisions.
+2. Use `ref` to cite a decision or a numbered requirement, such as `ref = "TM-05-R1"`. Separate multiple references with commas. Run `threatmap model --repo . --checks .threatmap-checks.toml` to catch references to unknown or retired decisions.
 3. Choose `reach = "direct"` for caller-to-callee claims and `reach = "flows"` for transitive claims ("nothing the public gateway exposes reaches refund issuing"). Name entry points with `gateway:<name>`.
-4. Declare route guards in [`.sightline.toml`](conventions.md) `[[guards]]` and enforce them with `kind = "guarded"`. List multiple guards when any one suffices, and accept intentionally public routes with a reason.
+4. Declare route guards in [`.threatmap.toml`](conventions.md) `[[guards]]` and enforce them with `kind = "guarded"`. List multiple guards when any one suffices, and accept intentionally public routes with a reason.
 5. Classify trust boundaries with `[[zones]]` (ending with a catch-all or relying on `zones_uncovered`) and use `service:** & !service:<id>` for explicit exceptions.
-6. Run `sightline flows --repo ... --check --checks <file>`. A `violation` means either the code or the model is wrong; fix one or add an `[[accept]]` entry. An `unproven` finding identifies the dynamic call site preventing proof.
+6. Run `threatmap flows --repo ... --check --checks <file>`. A `violation` means either the code or the model is wrong; fix one or add an `[[accept]]` entry. An `unproven` finding identifies the dynamic call site preventing proof.
 7. Start unsettled claims with `enforce = "advisory"` and switch them to `"required"` once they pass cleanly.

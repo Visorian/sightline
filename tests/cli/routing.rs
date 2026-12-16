@@ -22,7 +22,7 @@ fn service(repo: &Path, dir: &str, routes: &[&str]) {
 fn routing(repo: &Path) -> String {
     std::fs::create_dir_all(repo).unwrap();
     git(repo, &["init", "-q", "-b", "main"]);
-    write(repo, ".sightline.toml", CLIENT_CONVENTIONS);
+    write(repo, ".threatmap.toml", CLIENT_CONVENTIONS);
     service(
         repo,
         "services/files",

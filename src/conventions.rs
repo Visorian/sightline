@@ -1,7 +1,7 @@
 //! A target repository's conventions: which of its functions call other services, define
 //! operations, list allowed callers or make network calls, and where it keeps trust keys,
 //! contracts and deployment files, gateway route tables and the guards its routes pass. The
-//! repository commits them as `.sightline.toml` at its root, read from the indexed revision;
+//! repository commits them as `.threatmap.toml` at its root, read from the indexed revision;
 //! `--conventions <file>` overrides that file. What public frameworks and specifications
 //! define (Nitro routes, Dapr service invocation, OpenAPI documents, contract pairing by blob
 //! id, Gateway API routes) is built in as presets.
@@ -17,7 +17,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// The conventions file a revision carries at its root.
-pub const FILE: &str = ".sightline.toml";
+pub const FILE: &str = ".threatmap.toml";
 
 #[derive(Deserialize, Default, Debug)]
 #[serde(deny_unknown_fields)]

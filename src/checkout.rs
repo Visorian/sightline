@@ -1,5 +1,5 @@
 //! A revision of a checkout read through Git: its tracked files, their blobs, and the interface
-//! graph built from them, which `sightline graph` prints. Nothing is written to the checkout.
+//! graph built from them, which `threatmap graph` prints. Nothing is written to the checkout.
 
 use crate::conventions::{self, Conventions};
 use crate::evidence::{Digests, Selector};
@@ -370,12 +370,12 @@ fn evidence_files(
 }
 
 const GRAPH_SPEC: Spec = Spec {
-    usage: "usage: sightline graph --repo [<name>=]<checkout>[@<rev>] [--rev HEAD] [--threads 4]
+    usage: "usage: threatmap graph --repo [<name>=]<checkout>[@<rev>] [--rev HEAD] [--threads 4]
                        [--conventions <file>] [--out <file>]
-       sightline graph --format-id
+       threatmap graph --format-id
   Prints the interface graph `index` would store for the revision as JSON lines: nodes, edges
   and unresolved call sites, each with its rule and citation. Reads the revision's Git blobs and
-  writes nothing to the checkout. The repository's conventions are the .sightline.toml the
+  writes nothing to the checkout. The repository's conventions are the .threatmap.toml the
   revision carries unless --conventions names a file.
   --out writes a portable graph file instead: a header line with the format version, the
   repository name (<name>, else the conventions' name, else the checkout's directory name), the
@@ -389,7 +389,7 @@ const GRAPH_SPEC: Spec = Spec {
     positional: 0,
 };
 
-/// `sightline graph`: the interface graph of a revision without indexing it.
+/// `threatmap graph`: the interface graph of a revision without indexing it.
 pub fn graph_run(raw: &[String]) -> Result<()> {
     let Some(a) = Args::parse(raw, &GRAPH_SPEC)? else {
         return Ok(());

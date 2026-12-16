@@ -199,7 +199,7 @@ pub fn git(repo: &str, args: &[&str]) -> Result<String> {
 #[cfg(not(feature = "full"))]
 pub fn needs_full_build(what: &str) -> anyhow::Error {
     anyhow::anyhow!(
-        "{what} needs the full build of sightline (sightline-x86_64-linux, built with the `full` \
+        "{what} needs the full build of threatmap (threatmap-x86_64-linux, built with the `full` \
          feature); this slim build runs graph, flows and diff with --repo and --graph"
     )
 }

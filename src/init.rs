@@ -13,10 +13,10 @@ use std::path::Path;
 
 const LEGACY: &str = "docs/threat-model.md";
 const SPEC: Spec = Spec {
-    usage: "usage: sightline init --repo <checkout> [--out <directory>]
+    usage: "usage: threatmap init --repo <checkout> [--out <directory>]
   Draft docs/threat-model/ from committed HEAD at a Git checkout root.
   --out selects a new repository-relative directory for the index and TM files.
-  Create missing .sightline.toml and .sightline-checks.toml files. Use local
+  Create missing .threatmap.toml and .threatmap-checks.toml files. Use local
   conventions if present. An existing model leaves the checkout unchanged.
   Review the draft, its path mappings and advisory rules before committing.",
     options: &["repo", "out"],
@@ -155,8 +155,8 @@ pub fn run(raw: &[String]) -> Result<()> {
     }
     println!(
         "Review the draft and run these commands from the checkout root:
-  sightline model --threat-model {out:?} --repo . --checks .sightline-checks.toml
-  sightline flows --repo . --conventions .sightline.toml --check --checks .sightline-checks.toml"
+  threatmap model --threat-model {out:?} --repo . --checks .threatmap-checks.toml
+  threatmap flows --repo . --conventions .threatmap.toml --check --checks .threatmap-checks.toml"
     );
     Ok(())
 }
@@ -195,7 +195,7 @@ struct Boundary<'a> {
 fn observation(routes: usize, unresolved: usize) -> String {
     let count = |n: usize, noun: &str| format!("{n} {noun}{}", if n == 1 { "" } else { "s" });
     format!(
-        "Sightline found {} and {}.",
+        "Threatmap found {} and {}.",
         count(routes, "route"),
         count(unresolved, "unresolved site")
     )

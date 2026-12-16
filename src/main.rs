@@ -43,21 +43,21 @@ mod util;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
-  sightline index --repo <checkout> [--rev HEAD] --db <workspace> [--conventions <file>]
-  sightline ask \"question\" --db <workspace> [--budget 2000] [--json]
-  sightline ask --change \"description\" --db <workspace> [--budget 2000] [--json]
-  sightline mcp --db <workspace>   (MCP server on stdio; `sightline mcp --help` shows how to register it)
-  sightline replay --db <workspace> --queries <queries.jsonl> --vectors <queries.bin> [--budget 2000]
-  sightline flows <--db|--repo|--graph ...> [--from <selector>] [--to <selector>] [--check [--checks <file>] [--baseline <report>]] [--json]
-  sightline graph --repo [<name>=]<checkout>[@<rev>] [--conventions <file>] [--out <file>]   (interface graph of a revision)
-  sightline diff --repo [<name>=]<checkout> --base <rev> [--head HEAD] [--checks <file>] [--db|--graph ...] [--json] [--fail-on-new]
-  sightline init --repo <checkout> [--out <directory>]
-  sightline model [--threat-model <path>] [--sync] [--repo <checkout>] [--checks <file>] [--json]
-  sightline diagram --repo [<name>=]<checkout> [--base <rev>] [--head HEAD] [--threat-model <path>] --out <directory|file.svg|file.html> [--canvas <canvas.js>]
-  sightline impact --repo [<name>=]<checkout> --base <target> [--head HEAD] [--threat-model <path>] [--json]
-  sightline evidence --repo [<name>=]<checkout>[@<rev>] ... [--checks <file>] [--accept <id>]   (digests of accept entries' evidence)
-  sightline <corpus|queries|embed|eval> --flag value ...   (benchmark harness)
-Run `sightline <command> --help` for a command's options.
+  threatmap index --repo <checkout> [--rev HEAD] --db <workspace> [--conventions <file>]
+  threatmap ask \"question\" --db <workspace> [--budget 2000] [--json]
+  threatmap ask --change \"description\" --db <workspace> [--budget 2000] [--json]
+  threatmap mcp --db <workspace>   (MCP server on stdio; `threatmap mcp --help` shows how to register it)
+  threatmap replay --db <workspace> --queries <queries.jsonl> --vectors <queries.bin> [--budget 2000]
+  threatmap flows <--db|--repo|--graph ...> [--from <selector>] [--to <selector>] [--check [--checks <file>] [--baseline <report>]] [--json]
+  threatmap graph --repo [<name>=]<checkout>[@<rev>] [--conventions <file>] [--out <file>]   (interface graph of a revision)
+  threatmap diff --repo [<name>=]<checkout> --base <rev> [--head HEAD] [--checks <file>] [--db|--graph ...] [--json] [--fail-on-new]
+  threatmap init --repo <checkout> [--out <directory>]
+  threatmap model [--threat-model <path>] [--sync] [--repo <checkout>] [--checks <file>] [--json]
+  threatmap diagram --repo [<name>=]<checkout> [--base <rev>] [--head HEAD] [--threat-model <path>] --out <directory|file.svg|file.html> [--canvas <canvas.js>]
+  threatmap impact --repo [<name>=]<checkout> --base <target> [--head HEAD] [--threat-model <path>] [--json]
+  threatmap evidence --repo [<name>=]<checkout>[@<rev>] ... [--checks <file>] [--accept <id>]   (digests of accept entries' evidence)
+  threatmap <corpus|queries|embed|eval> --flag value ...   (benchmark harness)
+Run `threatmap <command> --help` for a command's options.
 Exit status: 0 on success, 2 on any error. `flows --check` exits 1 for failing findings.
 With --fail-on-new, `diff` and `impact` exit 1 for new failing findings.
 `evidence` exits 1 when a selector names nothing. `model` exits 1 for review gaps.";
@@ -66,7 +66,7 @@ With --fail-on-new, `diff` and `impact` exit 1 for new failing findings.
 #[cfg(not(feature = "full"))]
 const SLIM: &str =
     "This is the slim build: graph, flows, diff, init, model, diagram, impact and evidence with --repo and --graph. index, ask,
-mcp, replay, the benchmark commands and --db need the full build (sightline-x86_64-linux).";
+mcp, replay, the benchmark commands and --db need the full build (threatmap-x86_64-linux).";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -109,7 +109,7 @@ fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
         Some(
             command
             @ ("index" | "ask" | "mcp" | "replay" | "corpus" | "queries" | "embed" | "eval"),
-        ) => Err(util::needs_full_build(&format!("`sightline {command}`"))),
+        ) => Err(util::needs_full_build(&format!("`threatmap {command}`"))),
         Some("flows") => flows::run(rest),
         Some("diff") => diff::run(rest),
         Some("init") => done(init::run(rest)),

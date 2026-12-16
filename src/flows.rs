@@ -1,4 +1,4 @@
-//! `sightline flows`: interface flows across indexed repositories, read from the interface graph
+//! `threatmap flows`: interface flows across indexed repositories, read from the interface graph
 //! each current snapshot stores, and with `--check` a consistency report.
 //!
 //! Each repository's graph links its own call sites, routes, operations and contracts. Across
@@ -44,15 +44,15 @@ fn path_convention() -> String {
 }
 
 const USAGE: &str = concat!(
-    "usage: sightline flows <repositories> [--from <selector>] [--to <selector>] [--json]
-       sightline flows <repositories> --check [--checks <file>] [--baseline <report.json>] [--json]
+    "usage: threatmap flows <repositories> [--from <selector>] [--to <selector>] [--json]
+       threatmap flows <repositories> --check [--checks <file>] [--baseline <report.json>] [--json]
   Repositories, each given once and as often as needed, in any mix:
     --db [<name>=]<workspace>          the graph an index workspace's current snapshot stores
     --repo [<name>=]<checkout>[@<rev>] the graph of a revision (HEAD by default), built from its
                                        Git blobs; needs no index, key or network
-    --graph [<name>=]<file>            a graph file `sightline graph --out` wrote
+    --graph [<name>=]<file>            a graph file `threatmap graph --out` wrote
     --conventions [<name>=]<file>      conventions for the --repo of that name in place of the
-                                       .sightline.toml its revision carries
+                                       .threatmap.toml its revision carries
   A name defaults to the `name` the conventions give, the name a snapshot or graph file
   records, or else the checkout's directory name. The same revision gives the same output
   whichever way its graph is read.
@@ -73,7 +73,7 @@ const USAGE: &str = concat!(
   keys that disagree with the ACL, diverged and unpaired contract copies, operation joins whose
   method or path differ, requests whose path more than one route, or only a catch-all, of other
   repositories serves, call sites no rule could resolve, and what the rules of the checks
-  files break: the .sightline-checks.toml each revision carries, or --checks <file>. A forbid
+  files break: the .threatmap-checks.toml each revision carries, or --checks <file>. A forbid
   or only rule names calls, an acyclic rule cycles between services, and a guarded rule the
   routes of its scope that none of its guards covers. A checks file's [[zones]] put each service
   and gateway in the first zone with a member naming it; its rules name them as zone:<name>,
@@ -85,7 +85,7 @@ const USAGE: &str = concat!(
   unproven when an unresolved site may cause it), an enforcement (required or advisory) and a
   state (active, accepted by an [[accept]] entry, or baselined). An entry with `evidence` holds
   its findings only while the digests it records match the revision's, which only --repo
-  sources have (`sightline evidence --help`); else they stay active and say why. Entries can
+  sources have (`threatmap evidence --help`); else they stay active and say why. Entries can
   name an `owner` and an optional `expires` date (\"YYYY-MM-DD\"). From that day in UTC, an expired
   entry leaves its findings active even with a baseline. --baseline
   takes an earlier `--check --json` report and lists the findings it holds apart from the new
@@ -1865,7 +1865,7 @@ pub fn read_baseline(path: &str) -> Result<(BTreeSet<String>, Vec<String>)> {
             {
                 let id = item["id"].as_str().with_context(|| {
                     format!(
-                        "{path} lists a finding without an id; write it again with this sightline"
+                        "{path} lists a finding without an id; write it again with this threatmap"
                     )
                 })?;
                 ids.insert(id.to_string());
