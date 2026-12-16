@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1000 330" width="1000" height="330" role="img" aria-labelledby="title description">
+  <title id="title">A storefront request crosses a trust boundary</title>
+  <desc id="description">In the public zone, decision TM-01 covers GET /shop at the gateway.
+    The storefront calls GET /orders in the private zone. No decision maps to that call.</desc>
+  <defs>
+    <linearGradient id="sky">
+      <stop stop-color="#081e2c"/>
+      <stop offset=".54" stop-color="#101732"/>
+      <stop offset="1" stop-color="#27172b"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".5"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fff" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 0 48 24M48 0 0 24" fill="none" stroke="#90b5ed" opacity=".08"/>
+      <circle cx="24" cy="12" r="1" fill="#aec9ff" opacity=".2"/>
+    </pattern>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <g id="platform" stroke="currentColor" stroke-linejoin="round">
+      <ellipse cy="-20" rx="83" ry="62" fill="currentColor" opacity=".15" filter="url(#glow)"/>
+      <path d="M-91 22 0 68 91 22 0-24Z" opacity=".28" fill="none"/>
+      <path d="M-82 0V16L0 57 82 16V0Z" fill="#0b1429" stroke-opacity=".6"/>
+      <path d="M-82 8 0 49 82 8" fill="none" stroke-width="2.5"/>
+      <path d="M-82 0 0 41 82 0 0-41Z" fill="#121d35" stroke-width="2"/>
+      <path d="M-82 0 0 41 82 0 0-41Z" fill="currentColor" opacity=".19"/>
+      <path d="M-66 0 0 33 66 0 0-33Z" fill="url(#light)" stroke-opacity=".5"/>
+    </g>
+    <style>
+      text { font-family: system-ui, sans-serif; text-anchor: middle; font-weight: 600 }
+      .zone { fill: #c4d2ec; font-size: 19px }
+      .service { fill: #f5f8ff; font-size: 27px }
+      .route text { fill: #f5f8ff; font: 600 21px ui-monospace, monospace }
+      .mapping { font-size: 22px }
+      @media (prefers-reduced-motion: no-preference) {
+        .flow { animation: trace 3s linear infinite }
+        @keyframes trace { to { stroke-dashoffset: -184 } }
+      }
+    </style>
+  </defs>
+
+  <rect width="1000" height="330" rx="18" fill="url(#sky)"/>
+  <rect width="1000" height="330" rx="18" fill="url(#grid)"/>
+  <g stroke="#c1b4e5" stroke-dasharray="4 6" stroke-width="2" opacity=".65">
+    <path d="M683 0V18M683 56V119M683 160V210M683 250V330"/>
+  </g>
+  <g class="zone">
+    <text x="132" y="44">Public zone</text>
+    <text x="683" y="44">Trust boundary</text>
+    <text x="868" y="44">Private zone</text>
+  </g>
+
+  <!-- The route, direction and decision are visible even when motion is disabled. -->
+  <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M214 187H408m-12-9 12 9-12 9" stroke="#55e8d1"/>
+    <path d="M582 187H776" stroke="#ff9b72" stroke-dasharray="6 8"/>
+    <path d="M764 178l12 9-12 9" stroke="#ff9b72"/>
+    <path d="M214 187H398M582 187H766" class="flow" stroke="#fff" stroke-dasharray="4 180" stroke-width="5"/>
+  </g>
+  <g class="route">
+    <text x="316" y="147">GET /shop</text>
+    <text x="683" y="147">GET /orders</text>
+  </g>
+  <g class="mapping">
+    <text x="316" y="237" fill="#64f4d7">TM-01</text>
+    <text x="683" y="237" fill="#ffb38f">Unmapped</text>
+  </g>
+
+  <!-- Gateway -->
+  <g transform="translate(132 187)" color="#51edd9">
+    <use xlink:href="#platform"/>
+    <g transform="translate(0 -57)" stroke="currentColor" stroke-width="2.6">
+      <circle r="48" fill="#0d4356"/>
+      <circle r="48" fill="url(#rim)"/>
+      <g fill="none">
+        <ellipse rx="23" ry="48"/>
+        <path d="M-48 0H48M0-48V48M-39-28Q0-12 39-28M-39 28Q0 12 39 28"/>
+      </g>
+      <path d="M-38-29A48 48 0 0 1 43-21" fill="none" stroke="#d4fff9"/>
+    </g>
+    <text class="service" y="110">Gateway</text>
+  </g>
+
+  <!-- Storefront -->
+  <g transform="translate(500 187)" color="#97adff">
+    <use xlink:href="#platform"/>
+    <g stroke="#bfceff" stroke-width="2" stroke-linejoin="round">
+      <path d="M-46-68V-9L8 18 46-1V-62Z" fill="#3d519d"/>
+      <path d="M8 18V-42L46-62V-1Z" fill="#263775"/>
+      <path d="M-37-35V-5L-20 4V-26ZM-12-22V-3L0 3V-16Z" fill="#0d1d46"/>
+      <path d="M17-26V-8L36-17V-36Z" fill="#15275d"/>
+      <path d="M-46-82 0-105 54-78 8-55Z" fill="#91abff"/>
+      <path d="M8-55 54-78 46-50 0-27Z" fill="#485dba"/>
+      <path d="M-46-82 8-55 0-27-54-54Z" fill="#708bfa"/>
+      <path d="M-46-82-35-76-43-48-54-54ZM-24-71-13-65-21-37-32-43ZM-3-60 8-55 0-27-11-32Z"
+            stroke="none" fill="#e1ebff"/>
+      <path d="M-54-54 0-27 46-50M8-55 54-78" fill="none" stroke="#edf4ff"/>
+    </g>
+    <text class="service" y="110">Storefront</text>
+  </g>
+
+  <!-- Orders -->
+  <g transform="translate(868 187)" color="#ff976b">
+    <use xlink:href="#platform"/>
+    <g stroke="#ffca9d" stroke-width="2.4" stroke-linejoin="round">
+      <path d="M-52-72V-12L0 14 52-12V-72Z" fill="#ad5039"/>
+      <path d="M0-46V14L52-12V-72Z" fill="#793345"/>
+      <path d="M-52-72 0-98 52-72 0-46Z" fill="#ff996d"/>
+      <path d="M-33-82 19-56V-36L34-43V-63L-18-89Z" fill="#ffe5bf" stroke="none"/>
+      <path d="M-39-30-23-22M-39-23-30-18" stroke-linecap="round" stroke-width="3"/>
+    </g>
+    <text class="service" y="110">Orders</text>
+  </g>
+</svg>

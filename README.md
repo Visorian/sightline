@@ -1,76 +1,79 @@
 # Sightline
 
-Sightline returns cited code context for questions about Git repositories and builds an interface graph of routes, service calls, operations, allow lists, trusted keys, guards, gateways, and contracts across repositories. It runs as a CLI and as an MCP server. Every excerpt, node, and edge cites a file path, inclusive line range, and full commit SHA.
+[![Latest release](https://img.shields.io/github/v/release/Visorian/sightline?label=version&labelColor=263450&color=4758be)](https://github.com/Visorian/sightline/releases/latest)
+[![Total GitHub release downloads](https://img.shields.io/github/downloads/Visorian/sightline/total?label=release%20downloads&labelColor=263450&color=087d71)](https://github.com/Visorian/sightline/releases)
 
-## Quick start
+**Find the calls your threat model misses.** Sightline traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
+
+![The gateway routes GET /shop to the storefront under TM-01. The storefront calls GET /orders across a trust boundary without a matching decision.](docs/threat-model.svg)
+
+In this [example diagram](docs/diagram.md), `TM-01` covers the public route. Sightline marks `GET /orders` **unmapped** because no decision covers that call. Follow the file, line and commit references at both ends to review it.
+
+## Try it in a checkout
+
+[Download a Linux x86_64 binary](https://github.com/Visorian/sightline/releases/latest) and install it as `sightline` on your path, or [build from source](#builds). Run these commands at the root of a Git repository. Both builds read committed files offline, without an index or API key.
 
 ```nu
-# Build a retrieval index and ask a question
-sightline index --repo ~/src/shop --db ~/.local/share/sightline/shop
-sightline ask "where are refunds authorised?" --db ~/.local/share/sightline/shop
-sightline mcp --db ~/.local/share/sightline/shop
-
-# Inspect interface graphs and run boundary checks without an index
-sightline graph --repo ~/src/shop --rev HEAD
-sightline flows --repo ~/src/shop --repo ~/src/billing@v2 --check
-sightline flows --repo ~/src/shop --check --checks shop-checks.toml
-sightline diff --repo ~/src/shop --base main --head HEAD
-sightline impact --repo ~/src/shop --base origin/main --head HEAD
-sightline evidence --repo ~/src/shop
+sightline graph --repo .
+sightline flows --repo . --check
+sightline diff --repo . --base origin/main --head HEAD
 ```
 
-Run `sightline <command> --help` for full options. Every command exits `0` on success and `2` on an error. `flows --check` exits `1` for failing findings. With `--fail-on-new`, `diff` and `impact` exit `1` for new failing findings. `evidence` exits `1` when a selector matches nothing.
+Sightline recognises Nitro and Nuxt routes, Dapr calls, OpenAPI documents and Kubernetes Gateway API routes. Describe custom clients, gateways, guards and allow lists in [`.sightline.toml`](docs/conventions.md). Define trust zones and rules in [`.sightline-checks.toml`](docs/checks.md).
 
-## What it does
+To check a call across repositories, pass both checkouts. You can pin each to a different revision.
 
-### Code context and MCP
+```nu
+sightline flows --repo ~/src/shop --repo ~/src/billing@v2 --check
+```
 
-`sightline index` chunks tracked files at a Git revision, embeds them into an immutable snapshot outside the checkout, and reuses vectors from earlier snapshots in the same workspace when inputs do not change. `sightline ask` ranks files for questions or change descriptions and packs cited excerpts to a `cl100k_base` token budget. `sightline mcp` exposes `context_pack`, `search_code`, and `interfaces` over stdio across one or more workspaces and picks up refreshed snapshots without a restart.
+## Put the threat model next to the code
 
-### Interface graphs and checks
-
-`sightline graph` extracts nodes, edges, and unresolved call sites from tracked Git blobs without embeddings or network access. Built-in presets cover Nitro and Nuxt routes, Dapr invocations, OpenAPI documents, contract blob pairing, and Kubernetes Gateway API `HTTPRoute` files. Each repository describes its own functions, allow lists, gateways, guards, egress calls, and corpus filters in `.sightline.toml`. It declares boundary rules, trust zones, and accepted findings in `.sightline-checks.toml`. `sightline flows` joins graphs across repositories, `sightline diff` compares two revisions against the base revision's rules, and `sightline evidence` computes digests that pin accepted findings to the code their reasons rely on.
-
-`sightline impact` identifies the threat model sections a pull request affects. It matches changed paths and rule findings against the model on the target branch and reports edits to the model itself.
-
-### Threat models
-
-Keep the model in `docs/threat-model/`. Its `README.md` describes the system and links to each decision. Each `TM-*.md` page records one boundary, its requirements, declared flows, controls and tests. Both builds work offline.
+`init` drafts a model in `docs/threat-model/` and creates any missing configuration files. Review each `TM-*.md` decision with the people who own the services. Record the data that crosses the boundary, the controls and the tests that verify them.
 
 ```nu
 sightline init --repo .
-# Review the draft, then refresh the index and inline Mermaid diagrams.
+# Edit the draft, then refresh the index and inline Mermaid diagrams.
 sightline model --repo . --checks .sightline-checks.toml --sync
 ```
 
-`model` exits `1` for drafts, overdue decisions or other review gaps. Omit `--sync` to check the files without writing. Once you commit the model, `sightline diagram --repo . --out diagrams` exports editable views of the design and the calls extracted from code. Use diagram-canvas 1.8.0 for a standalone HTML viewer or SVG.
+The review exits with `1` while drafts or other gaps remain. Omit `--sync` to check the model without writing. Once you commit the model, export [editable diagrams](docs/diagram.md). When the target branch contains the model, use [`impact`](docs/impact.md) to find decisions affected by a change.
+
+```nu
+sightline diagram --repo . --out diagrams
+sightline impact --repo . --base origin/main --head HEAD
+```
+
+## Ask questions about the code
+
+The full build also works as a CLI and an [MCP server](docs/mcp.md) for code search. Each excerpt cites the file, line range and full commit SHA. Choose an [embedding profile](docs/retrieval.md#embedding-profiles) before indexing. The default sends code to OpenRouter and requires `OPENROUTER_KEY`. A local profile is available for offline use.
+
+```nu
+sightline index --repo ~/src/shop --db ~/.local/share/sightline/shop
+sightline ask "Where does the shop check who owns an order?" --db ~/.local/share/sightline/shop
+sightline mcp --db ~/.local/share/sightline/shop
+```
 
 ## Builds
 
-GitHub releases attach two Linux x86_64 binaries built on Ubuntu 22.04 (glibc 2.34 or newer), each with a SHA-256 checksum.
+Each [release](https://github.com/Visorian/sightline/releases/latest) includes two Linux x86_64 binaries and their SHA-256 checksums. Both require glibc 2.34 or newer.
 
-| Binary | Cargo command | Included commands |
+| Binary | Build from source | Commands |
 | --- | --- | --- |
-| `sightline-x86_64-linux` | `cargo build --release` | All commands |
-| `sightline-ci-x86_64-linux` | `cargo build --release --no-default-features` | Slim CI build, about one-fifth the size. Runs `graph`, `flows`, `diff`, `init`, `model`, `diagram`, `impact` and `evidence` without an index. |
+| `sightline-x86_64-linux` | `cargo build --release --locked` | All commands |
+| `sightline-ci-x86_64-linux` | `cargo build --release --locked --no-default-features` | `graph`, `flows`, `diff`, `init`, `model`, `diagram`, `impact` and `evidence` |
+
+Run `sightline <command> --help` for options. Exit code `0` means success and `2` means an error. Exit code `1` signals a failed check, a model review gap or an unmatched evidence selector. For `diff` and `impact`, use `--fail-on-new` to fail on new findings.
 
 ## Documentation
 
-| Document | Contents |
+| Task | Guides |
 | --- | --- |
-| [Code retrieval](docs/retrieval.md) | `index`, `ask`, `replay`, embedding profiles, ranking, and context packing |
-| [MCP server](docs/mcp.md) | Server setup, multi-workspace querying, and tool specifications (`context_pack`, `search_code`, `interfaces`) |
-| [Interface graph](docs/interface-graph.md) | `graph`, `flows`, `diff`, input sources, portable graph files, presets, rules, and report formats |
-| [Repository conventions](docs/conventions.md) | `.sightline.toml` schema reference and complete example |
-| [Extraction rules](docs/extraction.md) | Detailed behavior for gateways, guards, egress calls, and module imports |
-| [Repository checks](docs/checks.md) | `.sightline-checks.toml` selectors, rules, zones, accepts, and threat-model checks |
-| [Project onboarding](docs/init.md) | Create and review a first model |
-| [Model review](docs/model.md) | Check risk decisions, ownership, deadlines and standards references |
-| [Threat model diagrams](docs/diagram.md) | Inspect trust zones, selected flows, coverage gaps and PR changes |
-| [Threat model impact](docs/impact.md) | Map pull request changes to model sections and pass evidence to a reviewer |
-| [Accept evidence](docs/evidence.md) | `file:` and `callers:` evidence digests, reachability rules, and `sightline evidence` |
-| [CI pipelines](docs/ci.md) | GitHub Actions workflows for PR checks, graph publishing, format upgrades, and cached indexing |
+| Trace calls across repositories | [Interface graph](docs/interface-graph.md) · [Repository conventions](docs/conventions.md) · [Extraction rules](docs/extraction.md) |
+| Write and review decisions | [Start a model](docs/init.md) · [Model review](docs/model.md) · [Diagrams](docs/diagram.md) |
+| Check a pull request | [Threat model impact](docs/impact.md) · [Repository checks](docs/checks.md) · [Evidence for exceptions](docs/evidence.md) · [CI pipelines](docs/ci.md) |
+| Find code | [Code retrieval](docs/retrieval.md) · [MCP server](docs/mcp.md) |
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Apache-2.0](LICENSE)
