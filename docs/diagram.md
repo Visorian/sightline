@@ -25,16 +25,28 @@ Threatmap reads `docs/threat-model/` by default. Use `--threat-model` for a diff
 
 For an SVG, change the output name to `review.svg`. It shows the observed graph when available and otherwise the declared overview. Hover over a connection to read its notes. For editable diagram-canvas files, omit `--canvas` and use `--out diagrams`. This writes a `.txt` and a `.notes.md` per view and works offline without Node.
 
-## Compare embedding profiles
+## Concert box office
 
-The [README diagram](../README.md) compares two decisions in [Threatmap's model](threat-model/README.md). Run these commands in a checkout of Threatmap with the `canvas` path set as above. Choose an unused directory for `views`.
+The [box office](../examples/box_office/threat-model/README.md) reserves seats, confirms payments and checks tickets at the gate. Run these commands from the root of a Threatmap checkout.
 
 ```nu
-threatmap diagram --repo . --out views
-node $canvas export views --diagram TM-02 --compare TM-01 --out comparison.svg
+cargo run --locked --example box_office
+cargo test --locked --example box_office
+let model = 'examples/box_office/threat-model'
+threatmap model --repo . --threat-model $model
 ```
 
-Green lines show the calls added by the hosted profile. Dashed pink lines show the local calls they replace. This comparison uses the declared flows in the two model pages. To inspect the corresponding controls and tests, open the linked decisions.
+The [README image](box-office.svg) comes directly from `threatmap diagram`. Threatmap reads the four decisions' flow tables. It does not infer calls from the Rust source. Each arrow carries the ID of the decision that declares it.
+
+Set `canvas` as shown above. The SVG records the commit it reads, so use the last revision that changed the example to reproduce the checked-in image. Choose unused output paths.
+
+```nu
+let revision = (git log -1 --format=%H -- examples/box_office)
+threatmap diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.svg
+threatmap diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.html
+```
+
+In the HTML viewer, select **TM-03** to follow a scan. The gate checks the buyer and marks the ticket used. Switch to **TM-04** to see why only the outcome reaches the audit log. To change the example, edit a decision's flow table, run `threatmap model --repo . --threat-model $model --sync` and commit the model before exporting again.
 
 ## Read the evidence
 

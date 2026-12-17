@@ -6,11 +6,18 @@
 
 **Find the calls your threat model misses.** Threatmap traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
 
-**What leaves your workstation when you switch embedding providers?** In [Threatmap's own model](docs/threat-model/README.md), the hosted profile sends code chunks and uncached queries to OpenRouter. The snapshot stays local.
+**Can the same ticket admit two people?** The [concert box office](examples/box_office/threat-model/README.md) is a runnable Rust example. Follow the gate scanner to the ticket ledger in TM-03, then check what the gate records in TM-04.
 
-![Threatmap compares local and hosted embeddings. Dashed pink lines show the loopback calls replaced by the two green HTTPS calls to OpenRouter. Git, the snapshot and the MCP client stay on the workstation.](docs/threat-model.svg)
+![Threatmap diagrams the box office's declared flows. TM-01 reserves a seat, TM-02 confirms payment, TM-03 checks and consumes the ticket, and TM-04 records the outcome in the audit log.](docs/box-office.svg)
 
-Compare the [local](docs/threat-model/TM-01-local.md) and [hosted](docs/threat-model/TM-02-hosted.md) decisions, or [rebuild this diagram](docs/diagram.md#compare-embedding-profiles) with diagram-canvas.
+| Decision | Threat | Control |
+| --- | --- | --- |
+| [TM-01](examples/box_office/threat-model/TM-01-reservations.md) | Double booking | Reserve only vacant seats |
+| [TM-02](examples/box_office/threat-model/TM-02-payments.md) | Underpayment | Require full payment for a held seat |
+| [TM-03](examples/box_office/threat-model/TM-03-admission.md) | Ticket reuse | Check the buyer and mark the ticket used |
+| [TM-04](examples/box_office/threat-model/TM-04-audit.md) | Disclosure of attendance | Log only the admission decision |
+
+[Full-size diagram](docs/box-office.svg) · [Run the example and export the viewer](docs/diagram.md#concert-box-office) · [Threatmap's own model](docs/threat-model/README.md)
 
 ## Try it in a checkout
 
