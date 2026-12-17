@@ -27,11 +27,14 @@ For an SVG, change the output name to `review.svg`. It shows the observed graph 
 
 ## Concert box office
 
-The [box office](../examples/box_office/threat-model/README.md) reserves seats, confirms payments and checks tickets at the gate. Run these commands from the root of a Threatmap checkout.
+Start with the [single-file threat model](../examples/box_office/threat-model.md). Follow seat 12 through three scans and compare the ticket ledger with the gate log. The [four decision files](../examples/box_office/threat-model/README.md) cover the same risks and supply the flow tables for the diagram.
+
+Run these commands from the root of a Threatmap checkout. Both formats work with `model` and `impact`.
 
 ```nu
 cargo run --locked --example box_office
 cargo test --locked --example box_office
+threatmap model --repo . --threat-model examples/box_office/threat-model.md
 let model = 'examples/box_office/threat-model'
 threatmap model --repo . --threat-model $model
 ```
@@ -46,7 +49,11 @@ threatmap diagram --repo . --head $revision --threat-model $model --canvas $canv
 threatmap diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.html
 ```
 
-In the HTML viewer, select **TM-03** to follow a scan. The gate checks the buyer and marks the ticket used. Switch to **TM-04** to see why only the outcome reaches the audit log. To change the example, edit a decision's flow table, run `threatmap model --repo . --threat-model $model --sync` and commit the model before exporting again.
+Click the **TM-03** connection to the ticket ledger in the HTML overview. Its notes show who can change a paid ticket to used. Select a decision in the diagram menu to see the STRIDE category, controls, residual risk and test evidence.
+
+For example, the provider sends another confirmation after the gate admits buyer 42. **TM-02-T2** describes the risk of reopening a used ticket. **TM-02-V2** and **TM-03-V1** point to the same [Rust test](../examples/box_office/gate.rs). It checks that the ledger rejects the payment retry and the next scan returns `Deny`. **TM-04** explains why the log alone cannot tell staff which ticket the guest presented.
+
+To change the diagram, edit a decision's flow table, run `threatmap model --repo . --threat-model $model --sync` and commit the model before exporting again. Update the single-file example separately if the decision changes.
 
 ## Read the evidence
 
