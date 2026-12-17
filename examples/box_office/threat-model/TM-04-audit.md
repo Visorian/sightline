@@ -1,6 +1,6 @@
-# TM-04 Attendance disclosure (medium impact)
+# TM-04 PII disclosure
 
-Summary: Information disclosure. Staff can count admissions but cannot use the log alone to reconstruct buyer 42's movements.
+Summary: Medium impact. Information disclosure. Staff can count admissions but cannot use the log alone to reconstruct buyer 42's movements.
 
 ## Requirements
 

@@ -1,6 +1,6 @@
-# TM-01 Reservation overwrite (high impact)
+# TM-01 Booking overwrite
 
-Summary: Tampering. When two buyers request seat 12, the second request must leave the first hold intact.
+Summary: High impact. Tampering. When two buyers request seat 12, the second request must leave the first hold intact.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ Zones: Untrusted buyer input, box office, private ticket ledger
 
 | From | To | Channel | Authority |
 | --- | --- | --- | --- |
-| Buyer | Seat allocation | Seat 12, buyer 42 | Buyer requests a seat |
+| Ticket buyer | Seat allocation | Seat 12, buyer 42 | Buyer requests a seat |
 | Seat allocation | Ticket ledger | Vacant to held | Box office can insert a hold only on a vacant seat |
 
 ## Threats and controls
@@ -61,7 +61,7 @@ Standards: STRIDE, tampering
 
 ```mermaid
 flowchart LR
-    n0["Buyer"]
+    n0["Ticket buyer"]
     n1["Seat allocation"]
     n0 -->|"Seat 12, buyer 42"| n1
     n2["Ticket ledger"]

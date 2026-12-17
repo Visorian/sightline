@@ -1,6 +1,6 @@
-# TM-02 Payment integrity (high impact)
+# TM-02 Payment tampering
 
-Summary: Tampering. A one-cent settlement must leave a €25 seat on hold. Repeated confirmations must never reopen a used ticket.
+Summary: High impact. Tampering. A one-cent settlement must leave a €25 seat on hold. Repeated confirmations must never reopen a used ticket.
 
 ## Requirements
 

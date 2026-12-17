@@ -180,6 +180,7 @@ fn declarations(model: &[Section], revision: &str) -> BTreeMap<String, Diagram> 
     let mut views = BTreeMap::new();
     let mut overview = Diagram::declared(format!("Declared architecture at {revision}"));
     for s in model.iter().filter(|s| !s.flows.is_empty()) {
+        let overview_label = format!("{} · {}", s.id, s.title);
         let citation = format!("{} {} ({}:{})", s.id, s.title, s.source, s.line);
         let mut detail = Diagram::declared(format!("{citation} at {revision}"));
         for (field, value) in &s.fields {
@@ -231,14 +232,13 @@ fn declarations(model: &[Section], revision: &str) -> BTreeMap<String, Diagram> 
             };
             draw(&mut detail, &flow.channel);
             if !retired {
-                draw(&mut overview, &s.id);
+                draw(&mut overview, &overview_label);
             }
         }
         views.insert(s.id.clone(), detail);
     }
     if !views.is_empty() {
-        // A wide, shallow graph otherwise places all independent callers in
-        // one row. Group by direction in the overview, not by assumed trust.
+        // Group by direction, without assuming trust boundaries.
         let mut roles = BTreeMap::<&str, (bool, bool)>::new();
         for (from, to) in overview.edges.keys() {
             roles.entry(from).or_default().0 = true;
@@ -572,7 +572,9 @@ impl Diagram {
     }
 
     fn write(&self, dir: &Path, name: &str, base: Option<&Self>) -> Result<()> {
-        let mut source = if self.declared {
+        // Stack the overview's role groups to leave room for decision titles.
+        // Individual decisions keep their flow layout.
+        let mut source = if self.declared && self.groups.keys().all(Option::is_none) {
             String::new()
         } else {
             String::from("# layout: architecture\n")
@@ -583,11 +585,8 @@ impl Diagram {
         }
         for (zone, nodes) in &self.groups {
             if let Some(z) = zone {
-                if self.declared {
-                    source.push_str(&format!("[{}: {}]\n", id("role", z), line(z)));
-                } else {
-                    source.push_str(&format!("[[{}: {}]]\n", id("zone", z), line(z)));
-                }
+                let kind = if self.declared { "role" } else { "zone" };
+                source.push_str(&format!("[[{}: {}]]\n", id(kind, z), line(z)));
             } else if !self.declared {
                 source.push_str("[[unclassified: Unclassified]]\n");
             }

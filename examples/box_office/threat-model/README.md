@@ -16,7 +16,7 @@ The [booking and payment handlers](../booking.rs) and [gate](../gate.rs) share a
 
 | Boundary | What crosses it | What the receiver can change |
 | --- | --- | --- |
-| Buyer to seat allocation | A requested seat and buyer ID | Create a hold for a vacant seat |
+| Ticket buyer to seat allocation | A requested seat and buyer ID | Create a hold for a vacant seat |
 | Provider to payment validation | Seat and settlement amount | Move a held seat to paid |
 | Scanner to admission control | Seat and verified buyer ID | Consume a paid ticket once |
 | Admission control to audit log | An outcome | Append one decision without identifiers |
@@ -38,7 +38,7 @@ The first scan fails because the seat is unpaid. After payment, the same buyer g
 
 ```mermaid
 flowchart LR
-    n0["Buyer"]
+    n0["Ticket buyer"]
     n1["Seat allocation"]
     n0 --> n1
     n2["Ticket ledger"]
@@ -57,9 +57,9 @@ flowchart LR
 
 ## Threat model index
 
-- [TM-01 Reservation overwrite (high impact)](TM-01-reservations.md) · [Diagram](TM-01-reservations.md#visualization) — Tampering. When two buyers request seat 12, the second request must leave the first hold intact.
-- [TM-02 Payment integrity (high impact)](TM-02-payments.md) · [Diagram](TM-02-payments.md#visualization) — Tampering. A one-cent settlement must leave a €25 seat on hold. Repeated confirmations must never reopen a used ticket.
-- [TM-03 Ticket replay (high impact)](TM-03-admission.md) · [Diagram](TM-03-admission.md#visualization) — Elevation of privilege. Only the paid buyer may enter, and a second scan must fail even after a payment retry.
-- [TM-04 Attendance disclosure (medium impact)](TM-04-audit.md) · [Diagram](TM-04-audit.md#visualization) — Information disclosure. Staff can count admissions but cannot use the log alone to reconstruct buyer 42's movements.
+- [TM-01 Booking overwrite](TM-01-reservations.md) · [Diagram](TM-01-reservations.md#visualization) — High impact. Tampering. When two buyers request seat 12, the second request must leave the first hold intact.
+- [TM-02 Payment tampering](TM-02-payments.md) · [Diagram](TM-02-payments.md#visualization) — High impact. Tampering. A one-cent settlement must leave a €25 seat on hold. Repeated confirmations must never reopen a used ticket.
+- [TM-03 Ticket replay](TM-03-admission.md) · [Diagram](TM-03-admission.md#visualization) — High impact. Elevation of privilege. Only the paid buyer may enter, and a second scan must fail even after a payment retry.
+- [TM-04 PII disclosure](TM-04-audit.md) · [Diagram](TM-04-audit.md#visualization) — Medium impact. Information disclosure. Staff can count admissions but cannot use the log alone to reconstruct buyer 42's movements.
 
 <!-- threatmap:end -->

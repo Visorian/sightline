@@ -265,7 +265,9 @@ fn declared_views_work_without_extracted_calls_and_keep_retired_history_separate
     run(diagram(&repo, &out, &[]));
     let overview = read_to_string(out.join("00-overview.txt")).unwrap();
     assert!(
-        overview.contains("TM-01") && !overview.contains("Archive") && !overview.contains("TBD")
+        overview.contains("participant-Store -> participant-Orders: TM-01 · Orders")
+            && !overview.contains("Archive")
+            && !overview.contains("TBD")
     );
     assert!(
         read_to_string(out.join("TM-02.txt"))
