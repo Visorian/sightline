@@ -8,14 +8,14 @@
 
 **Can one payment admit two people?** Follow seat 12 through the [box office threat model](examples/box_office/threat-model.md). The Rust tests check whether a late payment confirmation can make a used ticket valid again.
 
-![The buyer reserves a seat through TM-01. The payment provider confirms the price through TM-02. The gate checks the ticket ledger through TM-03 and logs the outcome without identifiers through TM-04.](docs/box-office.svg)
+![TM-01 covers booking overwrite at seat allocation. TM-02 covers payment tampering. TM-03 covers ticket replay at the gate. TM-04 covers PII disclosure in the audit log.](docs/box-office.svg)
 
 | Threat | Impact | Control |
 | --- | --- | --- |
-| [TM-01 · Reservation overwrite](examples/box_office/threat-model/TM-01-reservations.md) | High | Reserve only vacant seats |
+| [TM-01 · Booking overwrite](examples/box_office/threat-model/TM-01-reservations.md) | High | Reserve only vacant seats |
 | [TM-02 · Payment tampering](examples/box_office/threat-model/TM-02-payments.md) | High | Accept exactly €25 once per held seat |
 | [TM-03 · Ticket replay](examples/box_office/threat-model/TM-03-admission.md) | High | Match the buyer and mark the ticket used before entry |
-| [TM-04 · Attendance disclosure](examples/box_office/threat-model/TM-04-audit.md) | Medium | Record only `Admit` or `Deny` |
+| [TM-04 · PII disclosure](examples/box_office/threat-model/TM-04-audit.md) | Medium | Record only `Admit` or `Deny` |
 
 [Full-size diagram](docs/box-office.svg) · [Decision index](examples/box_office/threat-model/README.md) · [Run the example and export the viewer](docs/diagram.md#concert-box-office) · [Threatmap's own model](docs/threat-model/README.md)
 

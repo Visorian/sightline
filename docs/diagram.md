@@ -39,21 +39,23 @@ let model = 'examples/box_office/threat-model'
 threatmap model --repo . --threat-model $model
 ```
 
-The [README image](box-office.svg) comes directly from `threatmap diagram`. Threatmap reads the four decisions' flow tables. It does not infer calls from the Rust source. Each arrow carries the ID of the decision that declares it.
+The [README image](box-office.svg) comes directly from `threatmap diagram`. Threatmap reads the four decisions' flow tables. Each arrow in this example shows a decision ID and title. Follow **TM-03 · Ticket replay** from the gate scanner through admission control to the ticket ledger. The arrow to the audit log has a separate risk, **TM-04 · PII disclosure**.
 
-Set `canvas` as shown above. The SVG records the commit it reads, so use the last revision that changed the example to reproduce the checked-in image. Choose unused output paths.
+Set `canvas` as shown above. These commands use the exporter in this checkout and the last commit that changed the example. The SVG records that commit. Choose unused output paths.
 
 ```nu
 let revision = (git log -1 --format=%H -- examples/box_office)
-threatmap diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.svg
-threatmap diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.html
+cargo run --locked --no-default-features -- diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.svg
+cargo run --locked --no-default-features -- diagram --repo . --head $revision --threat-model $model --canvas $canvas --out box-office.html
 ```
 
 Click the **TM-03** connection to the ticket ledger in the HTML overview. Its notes show who can change a paid ticket to used. Select a decision in the diagram menu to see the STRIDE category, controls, residual risk and test evidence.
 
 For example, the provider sends another confirmation after the gate admits buyer 42. **TM-02-T2** describes the risk of reopening a used ticket. **TM-02-V2** and **TM-03-V1** point to the same [Rust test](../examples/box_office/gate.rs). It checks that the ledger rejects the payment retry and the next scan returns `Deny`. **TM-04** explains why the log alone cannot tell staff which ticket the guest presented.
 
-To change the diagram, edit a decision's flow table, run `threatmap model --repo . --threat-model $model --sync` and commit the model before exporting again. Update the single-file example separately if the decision changes.
+Keep decision titles short so they fit on the arrows. If several decisions share a connection, the overview shows a flow count and lists the decisions in its notes. The individual views label arrows with the **Channel** column.
+
+To change the diagram, edit a decision's title or flow table, run `threatmap model --repo . --threat-model $model --sync` and commit the model before exporting again. Update the single-file example separately if the decision changes.
 
 ## Read the evidence
 
