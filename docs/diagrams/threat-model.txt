@@ -1,19 +1,7 @@
 # layout: architecture
-[[local: TM-01-T1 / API key exposure / STRIDE · Information disclosure / High impact]]
-[local-client: TM-01-C1 · Omit the cloud API key on loopback]
-local-input: Git repo or MCP client [ui]
-TM-01: Threatmap · Local
-[local-zone: Local process boundary]
-TM-01-model: Local model
+TM-01: Local model
+source: Threatmap
+TM-02: OpenRouter [ext]
 
-[[hosted: TM-02-T1 / Source code and query exposure / STRIDE · Information disclosure / High impact]]
-[hosted-client: TM-02-C1 · Review code and queries before sharing]
-hosted-input: Git repo or MCP client [ui]
-TM-02: Threatmap · Hosted
-[hosted-zone: External trust boundary]
-TM-02-model: OpenRouter [ext]
-
-local-input -> TM-01: Code or query
-TM-01 => TM-01-model: HTTP · No key
-hosted-input -> TM-02: Code or query
-TM-02 => TM-02-model: HTTPS · API key
+source => TM-01: Loopback
+source => TM-02: HTTPS

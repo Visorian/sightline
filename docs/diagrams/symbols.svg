@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200">
+<title>Local model, Threatmap and external provider</title>
+<defs>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+    <circle cx="8" cy="8" r=".8" fill="#98c7ff" opacity=".19"/>
+  </pattern>
+  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse">
+    <path d="M-1 1L1-1M0 6L6 0M5 7L7 5" stroke="#ff976a" opacity=".4"/>
+  </pattern>
+  <radialGradient id="aura">
+    <stop stop-color="#fff" stop-opacity=".8"/>
+    <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </radialGradient>
+  <mask id="fade" maskUnits="userSpaceOnUse" x="-148" y="-148" width="296" height="296">
+    <circle r="148" fill="url(#aura)"/>
+  </mask>
+  <g id="halo">
+    <circle r="148" fill="currentColor" mask="url(#fade)" opacity=".32"/>
+    <circle r="70" fill="none" stroke="currentColor" opacity=".18"/>
+    <circle r="76" fill="none" stroke="currentColor" stroke-dasharray="1 9" opacity=".45"/>
+  </g>
+
+  <!-- Stacked inference servers on the workstation. -->
+  <linearGradient id="rack" x2="1" y2=".6">
+    <stop stop-color="#31ecce"/><stop offset=".5" stop-color="#097a79"/><stop offset="1" stop-color="#10304b"/>
+  </linearGradient>
+  <linearGradient id="panel" x2=".2" y2="1">
+    <stop stop-color="#0e5969"/><stop offset="1" stop-color="#081e34"/>
+  </linearGradient>
+  <g id="layer" stroke-linejoin="round">
+    <path d="M-47 0 0-22 47 0 0 22Z" fill="url(#rack)" stroke="#82ffe2"/>
+    <path d="M-47 0 0 22 47 0V15L0 37-47 15Z" fill="url(#panel)" stroke="#4bd9c7"/>
+    <path d="M0 22 47 0V15L0 37Z" fill="#061a30" stroke="#32adab"/>
+    <path d="M-40 11-27 17" stroke="#9cffe5" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M11 22v4m4-6v4m4-6v4m4-6v4m4-6v4m4-6v4m4-6v4" stroke="#328c8f" stroke-width="2"/>
+    <path d="M-46 17 0 39 46 17" fill="none" stroke="#47ffd4" stroke-width="1.5"/>
+  </g>
+  <g id="server" color="#00cfa8">
+    <use href="#halo"/>
+    <path d="M-62 32 0 61 62 32 0 3Z" fill="#15d9b8" fill-opacity=".09" stroke="#22bca7" stroke-opacity=".5"/>
+    <use href="#layer" y="12"/><use href="#layer" y="-10"/><use href="#layer" y="-32"/>
+    <path d="M-24-32 0-43 24-32 0-21Z" fill="#065361" stroke="#80ffdd"/>
+    <path d="M-13-32 0-38 13-32 0-26Z" fill="#7bffdc"/>
+  </g>
+
+  <!-- Threatmap's trust decision, with a branch on the shield. -->
+  <linearGradient id="rim" x1="0" y1="0" x2=".8" y2="1">
+    <stop stop-color="#fff"/><stop offset=".42" stop-color="#8fdbff"/>
+    <stop offset=".65" stop-color="#3668f4"/><stop offset="1" stop-color="#90b4ff"/>
+  </linearGradient>
+  <linearGradient id="shield" x2=".48" y2="1">
+    <stop stop-color="#649ffe"/><stop offset=".52" stop-color="#254dbd"/><stop offset="1" stop-color="#10235b"/>
+  </linearGradient>
+  <path id="crest" d="M0-57Q22-42 48-38V-9Q48 32 0 58Q-48 32-48-9V-38Q-22-42 0-57Z"/>
+  <g id="process" color="#448bff" transform="scale(.94)">
+    <use href="#halo" transform="scale(1.12)"/>
+    <circle r="68" fill="none" stroke="#689afd" opacity=".7" stroke-dasharray="44 12 3 8 15 25"/>
+    <use href="#crest" fill="url(#rim)" stroke="#c1ecff" stroke-width="1.2"/>
+    <use href="#crest" transform="scale(.913)" fill="url(#shield)" stroke="#113767" stroke-width="2"/>
+    <path d="M0-50Q18-38 43-34L0 51Z" fill="#89c8ff" opacity=".18"/>
+    <path d="M-43-34 0-15 43-34Q18-38 0-50Q-18-38-43-34Z" fill="#c6f2ff" opacity=".2"/>
+    <g fill="#e1faff" stroke="#f6fdff" stroke-width="3.5">
+      <path d="M0 17V4L-17-10V-17M0 4 17-10V-17" fill="none" stroke-linejoin="round"/>
+      <circle cx="-17" cy="-17" r="4.3"/><circle cx="17" cy="-17" r="4.3"/><circle cy="17" r="4.3"/>
+    </g>
+  </g>
+
+  <!-- An orbital network outside the workstation. -->
+  <radialGradient id="world" cx=".28" cy=".2" r=".83">
+    <stop stop-color="#ffab61"/><stop offset=".33" stop-color="#ca523b"/>
+    <stop offset=".75" stop-color="#76283d"/><stop offset="1" stop-color="#331c39"/>
+  </radialGradient>
+  <g id="planet" color="#fd633d">
+    <use href="#halo"/>
+    <g fill="none" stroke="#ffb57d" transform="rotate(-22)">
+      <ellipse rx="70" ry="17" stroke-opacity=".68"/>
+      <circle r="48" stroke="#ffca95" stroke-width="1.8" fill="url(#world)"/>
+      <g opacity=".63" stroke="#ffdaa3">
+        <ellipse rx="36" ry="48"/><ellipse rx="16" ry="48"/>
+        <ellipse rx="48" ry="11"/><path d="M-43-21Q0-5 43-21M-35-33Q0-21 35-33M-43 21Q0 37 43 21M-35 33Q0 47 35 33"/>
+      </g>
+      <path d="M-70 0A70 17 0 0 0 70 0" stroke="#ffe0a6" stroke-width="1.8"/>
+      <circle cx="57" cy="10" r="4" fill="#fff7de"/><circle cx="-61" cy="-8" r="3" fill="#ffb786"/>
+    </g>
+    <path d="M-41 19Q-20-45 21-33Q39-28 43 12M-41 19Q2-13 43 12" fill="none" stroke="#ffe4c7" stroke-width="1.6"/>
+    <g fill="#fff7e2" stroke="#ff7f45" stroke-width="2">
+      <circle cx="-41" cy="19" r="4.5"/><circle cx="21" cy="-33" r="4.5"/><circle cx="43" cy="12" r="4.5"/>
+    </g>
+  </g>
+</defs>
+<rect width="600" height="200" fill="#061324"/>
+<use href="#server" x="100" y="100"/>
+<use href="#process" x="300" y="100"/>
+<use href="#planet" x="500" y="100"/>
+</svg>

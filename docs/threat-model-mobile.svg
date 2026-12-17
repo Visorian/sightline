@@ -1,30 +1,197 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="350.2" height="912" viewBox="16 -32 350.2 912" role="img" aria-labelledby="diagram-title"><title id="diagram-title">threat-model-mobile</title><desc>Component relationships and ordered operations. Teal indicates additions, blue indicates changes, pink dashed lines indicate removals, and gray indicates unchanged connections. Moving dotted lines trace selected connections.</desc><defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="0.7" fill="#1e293b"/></pattern><marker id="arrow-529aff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#529aff"/></marker></defs><style>text{font-family:system-ui,sans-serif}.node-label{font-size:14px;fill:white}.group-label{font-size:13px;font-weight:600;fill:white}.subtitle{font-size:12px}.edge-label{font-size:11px;text-anchor:middle;fill:#cbd5e1}.edge-label.added{fill:#40c1ac}.edge-label.changed{fill:#93c5fd}.edge-label.removed{fill:#f6459d}.legend-label{font-size:11px;fill:#94a3b8}@media(prefers-reduced-motion:reduce){.dotted-flow{display:none}.flow{stroke-opacity:1}}</style><rect x="16" y="-32" width="350.2" height="912" fill="#020617"/><rect x="16" y="-32" width="350.2" height="912" fill="url(#grid)"/><g><title>TM-01-T1 · API key exposure</title><defs><clipPath id="group-label-TM-01"><rect x="64" y="0" width="240" height="40"/></clipPath></defs><rect x="48" y="0" width="272" height="200" rx="12" fill="#0b1220" stroke="#1e293b"/><text x="64" y="26" class="group-label" clip-path="url(#group-label-TM-01)">TM-01-T1 · API key exposure</text></g>
-<g><title>Local process · Loopback</title><defs><clipPath id="group-label-TM-01-model"><rect x="80" y="264" width="208" height="40"/></clipPath></defs><rect x="64" y="264" width="240" height="128" rx="12" fill="#0b1220" stroke="#1e293b"/><text x="80" y="290" class="group-label" clip-path="url(#group-label-TM-01-model)">Local process · Loopback</text></g>
-<g><title>TM-02-T1 · Code or query exposure</title><defs><clipPath id="group-label-TM-02"><rect x="64" y="456" width="240" height="40"/></clipPath></defs><rect x="48" y="456" width="272" height="200" rx="12" fill="#0b1220" stroke="#1e293b"/><text x="64" y="482" class="group-label" clip-path="url(#group-label-TM-02)">TM-02-T1 · Code or query exposure</text></g>
-<g><title>External trust boundary</title><defs><clipPath id="group-label-TM-02-model"><rect x="80" y="720" width="208" height="40"/></clipPath></defs><rect x="64" y="720" width="240" height="128" rx="12" fill="#0b1220" stroke="#1e293b"/><text x="80" y="746" class="group-label" clip-path="url(#group-label-TM-02-model)">External trust boundary</text></g>
-<g><title>TM-01-C1 · Omit API key</title><defs><clipPath id="group-label-local-client"><rect x="80" y="56" width="208" height="40"/></clipPath></defs><rect x="64" y="56" width="240" height="128" rx="12" fill="#0b1220" stroke="#1e293b"/><text x="80" y="82" class="group-label" clip-path="url(#group-label-local-client)">TM-01-C1 · Omit API key</text></g>
-<g><title>TM-02-C1 · Review inputs</title><defs><clipPath id="group-label-hosted-client"><rect x="80" y="512" width="208" height="40"/></clipPath></defs><rect x="64" y="512" width="240" height="128" rx="12" fill="#0b1220" stroke="#1e293b"/><text x="80" y="538" class="group-label" clip-path="url(#group-label-hosted-client)">TM-02-C1 · Review inputs</text></g>
-<g><title>TM-01 → TM-01-model: HTTP · Code or query
+<svg xmlns="http://www.w3.org/2000/svg" width="464" height="742" viewBox="0 0 464 742" role="img" aria-labelledby="heading">
+<title id="heading">Information disclosure in local and hosted embeddings</title>
+<desc>Code or a query goes to the local model over loopback or to OpenRouter over HTTPS. TM-01-T1 covers API key exposure. TM-02-T1 covers disclosure to the external provider.</desc>
+<defs>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+    <circle cx="8" cy="8" r=".8" fill="#98c7ff" opacity=".19"/>
+  </pattern>
+  <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse">
+    <path d="M-1 1L1-1M0 6L6 0M5 7L7 5" stroke="#ff976a" opacity=".4"/>
+  </pattern>
+  <radialGradient id="aura">
+    <stop stop-color="#fff" stop-opacity=".8"/>
+    <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </radialGradient>
+  <mask id="fade" maskUnits="userSpaceOnUse" x="-148" y="-148" width="296" height="296">
+    <circle r="148" fill="url(#aura)"/>
+  </mask>
+  <g id="halo">
+    <circle r="148" fill="currentColor" mask="url(#fade)" opacity=".32"/>
+    <circle r="70" fill="none" stroke="currentColor" opacity=".18"/>
+    <circle r="76" fill="none" stroke="currentColor" stroke-dasharray="1 9" opacity=".45"/>
+  </g>
+
+  <!-- Stacked inference servers on the workstation. -->
+  <linearGradient id="rack" x2="1" y2=".6">
+    <stop stop-color="#31ecce"/><stop offset=".5" stop-color="#097a79"/><stop offset="1" stop-color="#10304b"/>
+  </linearGradient>
+  <linearGradient id="panel" x2=".2" y2="1">
+    <stop stop-color="#0e5969"/><stop offset="1" stop-color="#081e34"/>
+  </linearGradient>
+  <g id="layer" stroke-linejoin="round">
+    <path d="M-47 0 0-22 47 0 0 22Z" fill="url(#rack)" stroke="#82ffe2"/>
+    <path d="M-47 0 0 22 47 0V15L0 37-47 15Z" fill="url(#panel)" stroke="#4bd9c7"/>
+    <path d="M0 22 47 0V15L0 37Z" fill="#061a30" stroke="#32adab"/>
+    <path d="M-40 11-27 17" stroke="#9cffe5" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M11 22v4m4-6v4m4-6v4m4-6v4m4-6v4m4-6v4m4-6v4" stroke="#328c8f" stroke-width="2"/>
+    <path d="M-46 17 0 39 46 17" fill="none" stroke="#47ffd4" stroke-width="1.5"/>
+  </g>
+  <g id="server" color="#00cfa8">
+    <use href="#halo"/>
+    <path d="M-62 32 0 61 62 32 0 3Z" fill="#15d9b8" fill-opacity=".09" stroke="#22bca7" stroke-opacity=".5"/>
+    <use href="#layer" y="12"/><use href="#layer" y="-10"/><use href="#layer" y="-32"/>
+    <path d="M-24-32 0-43 24-32 0-21Z" fill="#065361" stroke="#80ffdd"/>
+    <path d="M-13-32 0-38 13-32 0-26Z" fill="#7bffdc"/>
+  </g>
+
+  <!-- Threatmap's trust decision, with a branch on the shield. -->
+  <linearGradient id="rim" x1="0" y1="0" x2=".8" y2="1">
+    <stop stop-color="#fff"/><stop offset=".42" stop-color="#8fdbff"/>
+    <stop offset=".65" stop-color="#3668f4"/><stop offset="1" stop-color="#90b4ff"/>
+  </linearGradient>
+  <linearGradient id="shield" x2=".48" y2="1">
+    <stop stop-color="#649ffe"/><stop offset=".52" stop-color="#254dbd"/><stop offset="1" stop-color="#10235b"/>
+  </linearGradient>
+  <path id="crest" d="M0-57Q22-42 48-38V-9Q48 32 0 58Q-48 32-48-9V-38Q-22-42 0-57Z"/>
+  <g id="process" color="#448bff" transform="scale(.94)">
+    <use href="#halo" transform="scale(1.12)"/>
+    <circle r="68" fill="none" stroke="#689afd" opacity=".7" stroke-dasharray="44 12 3 8 15 25"/>
+    <use href="#crest" fill="url(#rim)" stroke="#c1ecff" stroke-width="1.2"/>
+    <use href="#crest" transform="scale(.913)" fill="url(#shield)" stroke="#113767" stroke-width="2"/>
+    <path d="M0-50Q18-38 43-34L0 51Z" fill="#89c8ff" opacity=".18"/>
+    <path d="M-43-34 0-15 43-34Q18-38 0-50Q-18-38-43-34Z" fill="#c6f2ff" opacity=".2"/>
+    <g fill="#e1faff" stroke="#f6fdff" stroke-width="3.5">
+      <path d="M0 17V4L-17-10V-17M0 4 17-10V-17" fill="none" stroke-linejoin="round"/>
+      <circle cx="-17" cy="-17" r="4.3"/><circle cx="17" cy="-17" r="4.3"/><circle cy="17" r="4.3"/>
+    </g>
+  </g>
+
+  <!-- An orbital network outside the workstation. -->
+  <radialGradient id="world" cx=".28" cy=".2" r=".83">
+    <stop stop-color="#ffab61"/><stop offset=".33" stop-color="#ca523b"/>
+    <stop offset=".75" stop-color="#76283d"/><stop offset="1" stop-color="#331c39"/>
+  </radialGradient>
+  <g id="planet" color="#fd633d">
+    <use href="#halo"/>
+    <g fill="none" stroke="#ffb57d" transform="rotate(-22)">
+      <ellipse rx="70" ry="17" stroke-opacity=".68"/>
+      <circle r="48" stroke="#ffca95" stroke-width="1.8" fill="url(#world)"/>
+      <g opacity=".63" stroke="#ffdaa3">
+        <ellipse rx="36" ry="48"/><ellipse rx="16" ry="48"/>
+        <ellipse rx="48" ry="11"/><path d="M-43-21Q0-5 43-21M-35-33Q0-21 35-33M-43 21Q0 37 43 21M-35 33Q0 47 35 33"/>
+      </g>
+      <path d="M-70 0A70 17 0 0 0 70 0" stroke="#ffe0a6" stroke-width="1.8"/>
+      <circle cx="57" cy="10" r="4" fill="#fff7de"/><circle cx="-61" cy="-8" r="3" fill="#ffb786"/>
+    </g>
+    <path d="M-41 19Q-20-45 21-33Q39-28 43 12M-41 19Q2-13 43 12" fill="none" stroke="#ffe4c7" stroke-width="1.6"/>
+    <g fill="#fff7e2" stroke="#ff7f45" stroke-width="2">
+      <circle cx="-41" cy="19" r="4.5"/><circle cx="21" cy="-33" r="4.5"/><circle cx="43" cy="12" r="4.5"/>
+    </g>
+  </g>
+</defs>
+<style>
+  text {font-family:system-ui,sans-serif}
+  .graph>rect,.graph [data-node],.graph [data-node]+svg,.graph .subtitle,.graph [data-label],.graph g>path[stroke="#334155"] {display:none}
+  .graph [data-node]~g {clip-path:none;transform:translate(62px,131px)}
+  .graph [data-node="TM-02"]~g {transform:translate(62px,139px)}
+  .graph [data-node="source"]~g {transform:translate(62px,-22px)}
+  .graph .node-label {font-size:24px;font-weight:680;letter-spacing:-.4px;text-anchor:middle}
+  .graph .edge-label {font-size:17px;font-weight:600;transform:translateY(-6px)}
+  .graph .flow {stroke-width:2.4;stroke-opacity:.8}
+  .graph [data-label$="TM-02"]+text {transform:translate(5px,-6px)}
+  @media(prefers-reduced-motion:reduce){.graph .flow{stroke-opacity:1}}
+  .graph .dotted-flow {stroke-width:4.5;stroke-dasharray:1 17}
+  .id {font:600 17px ui-monospace,monospace}
+  .risk {fill:#f4f8ff;font-size:21px;font-weight:650;letter-spacing:-.35px}
+  .action {fill:#c0d0e0;font-size:17px}
+  .context {font-size:17px;fill:#b0c1d9;text-anchor:middle}
+
+    [data-edge$="TM-01"],[data-edge$="TM-01"]+.dotted-flow {
+      stroke:#5ff1ca;transform-origin:280px 28px;
+      transform:scaleX(1);vector-effect:non-scaling-stroke
+    }
+    [data-edge$="TM-01"] {marker-end:url(#tip-TM-01)}
+    [data-label$="TM-01"]+text {fill:#5ff1ca}
+
+    [data-edge$="TM-02"],[data-edge$="TM-02"]+.dotted-flow {
+      stroke:#ffa477;transform-origin:536px 28px;
+      transform:scaleX(1);vector-effect:non-scaling-stroke
+    }
+    [data-edge$="TM-02"] {marker-end:url(#tip-TM-02)}
+    [data-label$="TM-02"]+text {fill:#ffa477}
+
+</style>
+<rect width="100%" height="100%" fill="#061324"/>
+<svg width="464" height="484" overflow="hidden">
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  <rect x="232" y="270" width="232" height="100%" fill="#ff6652" opacity=".055"/>
+  <path d="M232 270V484" stroke="#ff9665" stroke-dasharray="6 6" stroke-width="1.5"/>
+  <rect x="236" y="270" width="7" height="100%" fill="url(#hatch)"/>
+  <path d="M232 270H464" stroke="#ff9665" stroke-dasharray="6 6"/>
+  <use href="#server" x="104" y="354"/>
+  <use href="#process" x="232" y="80"/>
+  <use href="#planet" x="360" y="354"/>
+</svg>
+<g class="context">
+
+
+  <text x="104" y="469">127.0.0.1</text>
+  <text x="232" y="189">Code or query</text>
+  <text x="360" y="469">External provider</text>
+</g>
+<g transform="translate(0 152)">
+<svg class="graph" overflow="visible" x="-32" y="-32" xmlns="http://www.w3.org/2000/svg" width="528" height="248" viewBox="-32 -32 528 248" role="img" aria-labelledby="diagram-title"><title id="diagram-title">threat-model-mobile</title><desc>Component relationships and ordered operations. Teal indicates additions, blue indicates changes, pink dashed lines indicate removals, and gray indicates unchanged connections. Moving dotted lines trace selected connections.</desc><defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="0.7" fill="#1e293b"/></pattern><marker id="arrow-529aff" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#529aff"/></marker></defs><style>text{font-family:system-ui,sans-serif}.node-label{font-size:14px;fill:white}.group-label{font-size:13px;font-weight:600;fill:white}.subtitle{font-size:12px}.edge-label{font-size:11px;text-anchor:middle;fill:#cbd5e1}.edge-label.added{fill:#40c1ac}.edge-label.changed{fill:#93c5fd}.edge-label.removed{fill:#f6459d}.legend-label{font-size:11px;fill:#94a3b8}@media(prefers-reduced-motion:reduce){.dotted-flow{display:none}.flow{stroke-opacity:1}}</style><rect x="-32" y="-32" width="528" height="248" fill="#020617"/><rect x="-32" y="-32" width="528" height="248" fill="url(#grid)"/><g><title>source → TM-01: Loopback
 TM-01-C1 · The default key selection in `src/index.rs` returns no variable for the loopback endpoint. The snapshot records the variable name, never the key value.
 TM-01-R1 · The local embedding service receives no provider credential by default.
 TM-01-T1 · A local model server receives a cloud API key that the developer set for another workspace.
-TM-01-V1 · Run `cargo test --locked the_openrouter_key_goes_only_to_openrouter_and_ask_uses_the_recorded_key`. The test checks the requests received by a local stub.</title><path data-edge="TM-01-&gt;TM-01-model" d="M184,200 L184,264" fill="none" stroke="#529aff" stroke-width="1.5" marker-end="url(#arrow-529aff)" class="flow" stroke-opacity="0.25"/><path class="dotted-flow" d="M184,200 L184,264" fill="none" stroke="#529aff" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 8"><animate attributeName="stroke-dashoffset" from="0" to="-18" dur="1.2s" repeatCount="indefinite"/></path></g>
-<g><title>TM-02 → TM-02-model: HTTPS · Code or query
+TM-01-V1 · Run `cargo test --locked the_openrouter_key_goes_only_to_openrouter_and_ask_uses_the_recorded_key`. The test checks the requests received by a local stub.</title><path data-edge="source-&gt;TM-01" d="M232,56 L232,84 Q232,92 224,92 L112,92 Q104,92 104,100 L104,128" fill="none" stroke="#529aff" stroke-width="1.5" marker-end="url(#arrow-529aff)" class="flow" stroke-opacity="0.25"/><path class="dotted-flow" d="M232,56 L232,84 Q232,92 224,92 L112,92 Q104,92 104,100 L104,128" fill="none" stroke="#529aff" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 8"><animate attributeName="stroke-dashoffset" from="0" to="-18" dur="1.2s" repeatCount="indefinite"/></path></g>
+<g><title>source → TM-02: HTTPS
 TM-02-C1 · Review the [corpus filters](../retrieval.md#corpus-selection-and-chunking) before indexing. For restricted repositories, select the local profile and use a separate workspace. Filters on files do not filter queries.
 TM-02-R1 · Use the hosted profile only for repositories and queries the operator may share with the provider.
 TM-02-T1 · An operator selects a hosted profile for code that must remain on the workstation, or a client includes private material in a search query.
-TM-02-V1 · Run `cargo test --locked contracts_deployment_files_and_configuration_are_indexed_and_tests_only_on_request` to check corpus selection. Review the selected endpoint and the provider&apos;s data policy separately.</title><path data-edge="TM-02-&gt;TM-02-model" d="M184,656 L184,720" fill="none" stroke="#529aff" stroke-width="1.5" marker-end="url(#arrow-529aff)" class="flow" stroke-opacity="0.25"/><path class="dotted-flow" d="M184,656 L184,720" fill="none" stroke="#529aff" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 8"><animate attributeName="stroke-dashoffset" from="0" to="-18" dur="1.2s" repeatCount="indefinite"/></path></g>
-<g><title>Threatmap · Local</title><defs><clipPath id="node-label-local"><rect x="122" y="112" width="156" height="56"/></clipPath></defs><rect data-node="local" x="80" y="112" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155"/><svg x="92" y="130" width="20" height="20" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-local)"><text x="122" y="145" class="node-label">Threatmap · Local</text></g></g>
-<g><title>Local model</title><defs><clipPath id="node-label-local-model"><rect x="122" y="320" width="156" height="56"/></clipPath></defs><rect data-node="local-model" x="80" y="320" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155"/><svg x="92" y="338" width="20" height="20" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-local-model)"><text x="122" y="353" class="node-label">Local model</text></g></g>
-<g><title>Threatmap · Hosted</title><defs><clipPath id="node-label-hosted"><rect x="122" y="568" width="156" height="56"/></clipPath></defs><rect data-node="hosted" x="80" y="568" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155"/><svg x="92" y="586" width="20" height="20" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-hosted)"><text x="122" y="601" class="node-label">Threatmap · Hosted</text></g></g>
-<g><title>OpenRouter</title><defs><clipPath id="node-label-hosted-model"><rect x="122" y="776" width="156" height="56"/></clipPath></defs><rect data-node="hosted-model" x="80" y="776" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155" stroke-dasharray="5 4"/><svg x="92" y="794" width="20" height="20" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9s1.2-6.5 3.6-9z" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-hosted-model)"><text x="122" y="801" class="node-label">OpenRouter</text><text x="122" y="819" class="subtitle" fill="#9d9d9d">external</text></g></g>
-<g><title>HTTP · Code or query
+TM-02-V1 · Run `cargo test --locked contracts_deployment_files_and_configuration_are_indexed_and_tests_only_on_request` to check corpus selection. Review the selected endpoint and the provider&apos;s data policy separately.</title><path data-edge="source-&gt;TM-02" d="M232,56 L232,84 Q232,92 240,92 L352,92 Q360,92 360,100 L360,128" fill="none" stroke="#529aff" stroke-width="1.5" marker-end="url(#arrow-529aff)" class="flow" stroke-opacity="0.25"/><path class="dotted-flow" d="M232,56 L232,84 Q232,92 240,92 L352,92 Q360,92 360,100 L360,128" fill="none" stroke="#529aff" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 8"><animate attributeName="stroke-dashoffset" from="0" to="-18" dur="1.2s" repeatCount="indefinite"/></path></g>
+<g><title>Threatmap</title><defs><clipPath id="node-label-source"><rect x="170" y="0" width="156" height="56"/></clipPath></defs><rect data-node="source" x="128" y="0" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155"/><svg x="140" y="18" width="20" height="20" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-source)"><text x="170" y="33" class="node-label">Threatmap</text></g></g>
+<g><title>Local model</title><defs><clipPath id="node-label-TM-01"><rect x="42" y="128" width="156" height="56"/></clipPath></defs><rect data-node="TM-01" x="0" y="128" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155"/><svg x="12" y="146" width="20" height="20" viewBox="0 0 24 24"><path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-TM-01)"><text x="42" y="161" class="node-label">Local model</text></g></g>
+<g><title>OpenRouter</title><defs><clipPath id="node-label-TM-02"><rect x="298" y="128" width="156" height="56"/></clipPath></defs><rect data-node="TM-02" x="256" y="128" width="208" height="56" rx="8" fill="#0f172a" stroke="#334155" stroke-dasharray="5 4"/><svg x="268" y="146" width="20" height="20" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9s1.2-6.5 3.6-9z" fill="none" stroke="#9d9d9d" stroke-width="1.5"/></svg><g clip-path="url(#node-label-TM-02)"><text x="298" y="153" class="node-label">OpenRouter</text><text x="298" y="171" class="subtitle" fill="#9d9d9d">external</text></g></g>
+<g><title>Loopback
 TM-01-C1 · The default key selection in `src/index.rs` returns no variable for the loopback endpoint. The snapshot records the variable name, never the key value.
 TM-01-R1 · The local embedding service receives no provider credential by default.
 TM-01-T1 · A local model server receives a cloud API key that the developer set for another workspace.
-TM-01-V1 · Run `cargo test --locked the_openrouter_key_goes_only_to_openrouter_and_ask_uses_the_recorded_key`. The test checks the requests received by a local stub.</title><rect data-label="TM-01-&gt;TM-01-model" x="192" y="222" width="136" height="20" rx="4" fill="#020617"/><text x="260" y="236" class="edge-label">HTTP · Code or query</text></g>
-<g><title>HTTPS · Code or query
+TM-01-V1 · Run `cargo test --locked the_openrouter_key_goes_only_to_openrouter_and_ask_uses_the_recorded_key`. The test checks the requests received by a local stub.</title><path d="M168,92 V79" stroke="#334155"/><rect data-label="source-&gt;TM-01" x="137.2" y="69" width="61.6" height="20" rx="4" fill="#020617"/><text x="168" y="83" class="edge-label">Loopback</text></g>
+<g><title>HTTPS
 TM-02-C1 · Review the [corpus filters](../retrieval.md#corpus-selection-and-chunking) before indexing. For restricted repositories, select the local profile and use a separate workspace. Filters on files do not filter queries.
 TM-02-R1 · Use the hosted profile only for repositories and queries the operator may share with the provider.
 TM-02-T1 · An operator selects a hosted profile for code that must remain on the workstation, or a client includes private material in a search query.
-TM-02-V1 · Run `cargo test --locked contracts_deployment_files_and_configuration_are_indexed_and_tests_only_on_request` to check corpus selection. Review the selected endpoint and the provider&apos;s data policy separately.</title><rect data-label="TM-02-&gt;TM-02-model" x="192" y="678" width="142.2" height="20" rx="4" fill="#020617"/><text x="263.1" y="692" class="edge-label">HTTPS · Code or query</text></g></svg>
+TM-02-V1 · Run `cargo test --locked contracts_deployment_files_and_configuration_are_indexed_and_tests_only_on_request` to check corpus selection. Review the selected endpoint and the provider&apos;s data policy separately.</title><path d="M296,92 V79" stroke="#334155"/><rect data-label="source-&gt;TM-02" x="274.5" y="69" width="43" height="20" rx="4" fill="#020617"/><text x="296" y="83" class="edge-label">HTTPS</text></g></svg>
+
+</g>
+
+    <marker id="tip-TM-01" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" preserveAspectRatio="none" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0L10 5 0 10 2 5Z" fill="#5ff1ca"/>
+    </marker>
+    <g transform="translate(30 496)">
+      <path d="M0 0H404" stroke="#5ff1ca" stroke-opacity=".44"/>
+      <path d="M0 0H49" stroke="#5ff1ca" stroke-width="3"/>
+      <text y="36" class="id" fill="#5ff1ca">TM-01-T1</text>
+      <text x="96" y="36" class="risk">API key exposure</text>
+      <text y="65" class="id" fill="#5ff1ca">TM-01-C1</text>
+      <text x="96" y="65" class="action">Omit the cloud key on loopback.</text>
+    </g>
+    <marker id="tip-TM-02" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" preserveAspectRatio="none" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0L10 5 0 10 2 5Z" fill="#ffa477"/>
+    </marker>
+    <g transform="translate(30 594)">
+      <path d="M0 0H404" stroke="#ffa477" stroke-opacity=".44"/>
+      <path d="M0 0H49" stroke="#ffa477" stroke-width="3"/>
+      <text y="36" class="id" fill="#ffa477">TM-02-T1</text>
+      <text x="96" y="36" class="risk">Code and query exposure</text>
+      <text y="65" class="id" fill="#ffa477">TM-02-C1</text>
+      <text x="96" y="65" class="action">Review inputs before sharing.</text>
+    </g>
+<g transform="translate(0 716)" font-size="16" fill="#b4c6df">
+  <path d="M30-26H434" stroke="#243449"/>
+  <text x="30" y="5"><tspan fill="#91baff" font-weight="650">STRIDE</tspan><tspan dx="14">Information disclosure</tspan></text>
+  <path d="M316 4v-5m6 5v-9m6 9v-14" stroke="#ff946d" stroke-width="3.7"/>
+  <text x="434" y="5" text-anchor="end" fill="#ffb393">High impact</text>
+</g>
+</svg>

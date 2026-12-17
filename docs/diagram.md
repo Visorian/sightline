@@ -27,23 +27,16 @@ For an SVG, change the output name to `review.svg`. It shows the observed graph 
 
 ## Compare embedding profiles
 
-The [README diagram](../README.md) shows where code and queries cross a process or provider boundary. Each row pairs a threat (`T1`) with its control (`C1`). The impact rating describes the consequences if the threat occurs.
+The [README diagram](../README.md) traces two alternative paths for code and queries. The local path stays on the workstation. The hosted path crosses the dashed trust boundary. Each path pairs a threat (`T1`) with its control (`C1`). The impact rating describes the consequences if the threat occurs.
 
-The [wide](diagrams/threat-model.txt) and [mobile](diagrams/threat-model-mobile.txt) diagram-canvas views group indexing and retrieval into one node per profile. Keep their labels in sync with [TM-01](threat-model/TM-01-local.md) and [TM-02](threat-model/TM-02-hosted.md). The following Nushell commands attach each decision's requirements, threats, controls and verification steps to the blue arrow. Run them in a Threatmap checkout with `canvas` set as above and an unused directory for `views`.
+To rebuild both images, run these commands in a Threatmap checkout with `canvas` set as above and an unused directory for `views`.
 
 ```nu
 threatmap diagram --repo . --out views
-let notes = [TM-01 TM-02] | each { |id|
-    open --raw $"views/($id).notes.md" | lines
-    | where { $in | str starts-with $"- ($id)-" }
-    | str replace '- ' $"- @($id)->($id)-model "
-} | flatten | to text
-for view in [threat-model threat-model-mobile] {
-    cp $"docs/diagrams/($view).txt" views/
-    $notes | save $"views/($view).notes.md"
-    node $canvas export views --diagram $view --out $"docs/($view).svg"
-}
+node docs/diagrams/render.mjs $canvas views
 ```
+
+The [renderer](diagrams/render.mjs) attaches the numbered entries from [TM-01](threat-model/TM-01-local.md) and [TM-02](threat-model/TM-02-hosted.md) to their arrows. It exports the [wide](diagrams/threat-model.txt) and [mobile](diagrams/threat-model-mobile.txt) views with diagram-canvas 1.8.0, then adds [illustrations](diagrams/symbols.svg), the trust boundary and short captions. Keep the captions in sync with the decisions. Open an SVG directly and hover over an arrow to read its evidence.
 
 For the full data flows, compare the two views that Threatmap generated from the model tables.
 

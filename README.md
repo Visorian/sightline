@@ -6,11 +6,11 @@
 
 **Find the calls your threat model misses.** Threatmap traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
 
-**What crosses the trust boundary during code search?** [Threatmap's own model](docs/threat-model/README.md) uses STRIDE to examine two high-impact threats involving information disclosure. The blue arrows trace the requests to each embedding provider.
+**What leaves your workstation during code search?** [Threatmap's own threat model](docs/threat-model/README.md) shows the two embedding profiles. Each index uses one of these paths.
 
 <picture>
   <source media="(max-width: 720px)" srcset="docs/threat-model-mobile.svg">
-  <img src="docs/threat-model.svg" alt="TM-01-T1 covers API key exposure. TM-01-C1 keeps the key off loopback by default. TM-02-T1 covers disclosure of private code and queries to OpenRouter over HTTPS. TM-02-C1 requires the operator to review inputs before sharing. Both threats have high impact.">
+  <img src="docs/threat-model.svg" alt="Threatmap sends code or a query to a local model over loopback or to OpenRouter over HTTPS. TM-01-C1 keeps the API key off loopback by default. TM-02-C1 calls for reviewing inputs before sharing. The model rates both information disclosure threats as high impact.">
 </picture>
 
 - [TM-01-T1 · API key exposure](docs/threat-model/TM-01-local.md#threats-and-controls). The local model receives code and queries over loopback. Threatmap omits the cloud API key by default.
