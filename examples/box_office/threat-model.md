@@ -4,6 +4,8 @@
 
 This is the single-file version of the [box office model](threat-model/README.md). Threatmap can check this file and map a change to the decisions below. The [interactive diagram](../../docs/diagram.md#concert-box-office) uses the directory version, which also includes flow tables.
 
+![The ticket ledger protects bookings, payments and admissions. The audit log records outcomes without buyer or seat IDs.](../../docs/box-office.svg)
+
 ## Scope and trust boundaries
 
 The example covers one show at €25 per seat. The [driver](main.rs) simulates all three callers in one process. It handles one request at a time and discards the ledger and log on exit.
@@ -33,13 +35,13 @@ The ledger enforces one admission in this run. The log alone cannot prove that t
 
 The venue treats loss of a paid seat, revenue or admission control as high impact. It rates disclosure of attendance to internal staff as medium impact. Likelihood describes a plausible event before controls. The ratings, owners and review dates are fictional.
 
-### TM-01 Reservation overwrite
+### TM-01 Booking overwrite
 
 A second request must leave the original hold intact.
 
 Asset: Ownership of a reserved seat
 
-Flow: Buyer to seat allocation to ticket ledger
+Flow: Ticket buyer to seat allocation to ticket ledger
 
 Threat: A later booking assigns an occupied seat to a different buyer.
 
@@ -69,7 +71,7 @@ Review by: 2027-06-17
 
 Triggers: Hold expiry, resale or cancellation
 
-### TM-02 Payment integrity
+### TM-02 Payment tampering
 
 Only a full payment can move a held seat to paid.
 
@@ -141,9 +143,9 @@ Review by: 2027-06-17
 
 Triggers: Offline scanners, concurrent scans or changes to payment retries
 
-### TM-04 Attendance disclosure
+### TM-04 PII disclosure
 
-Staff can count outcomes without retaining the identity of each guest.
+Staff can count outcomes without keeping personally identifiable information (PII) about guests.
 
 Asset: Buyer identity and attendance history
 

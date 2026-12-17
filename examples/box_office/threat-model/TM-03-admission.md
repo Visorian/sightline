@@ -1,6 +1,6 @@
-# TM-03 Ticket replay (high impact)
+# TM-03 Ticket replay
 
-Summary: Elevation of privilege. Only the paid buyer may enter, and a second scan must fail even after a payment retry.
+Summary: High impact. Elevation of privilege. Only the paid buyer may enter, and a second scan must fail even after a payment retry.
 
 ## Requirements
 
