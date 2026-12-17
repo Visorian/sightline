@@ -1,6 +1,6 @@
-# TM-03 Single-use admission
+# TM-03 Ticket replay (high impact)
 
-Summary: Admit the recorded buyer once for each paid seat.
+Summary: Elevation of privilege. Only the paid buyer may enter, and a second scan must fail even after a payment retry.
 
 ## Requirements
 
@@ -12,14 +12,14 @@ Observed behavior: The gate denies missing, unpaid, already used and mismatched 
 
 ## Architecture
 
-Asset: The right to enter the venue
+Asset: Admission authorization. Each paid seat grants at most one entry.
 
-Zones: Gate scanner, admission handler, private ledger
+Zones: Venue scanner, admission control, private ticket ledger
 
 | From | To | Channel | Authority |
 | --- | --- | --- | --- |
-| Gate scanner | Gate handler | Seat and buyer ID | Venue staff |
-| Gate handler | Ticket ledger | Check and consume | Gate handler |
+| Gate scanner | Admission control | Seat 12, buyer 42 | Venue staff attest to the guest's identity |
+| Admission control | Ticket ledger | Paid to used | The gate can consume a paid ticket only for its owner |
 
 ## Threats and controls
 
@@ -27,13 +27,19 @@ TM-03-T1: A second scan grants another admission for a ticket the gate already a
 
 Impact: High. The venue loses control of the admission count.
 
-Likelihood: A guest can present the same ticket at another entrance.
+Likelihood: Possible when a guest retries at another entrance or a scanner resubmits a request.
 
-TM-03-C1: Require a paid ticket for the supplied buyer and replace it with `Used` before returning `Admit`.
+TM-03-C1: Replace the paid ticket with `Used` before returning `Admit`. A denial leaves the state unchanged.
 
-TM-03-V1: Run `cargo test --example box_office only_the_paid_buyer_enters_once`. The gate must reject a different buyer and a repeat scan, including after a repeated payment confirmation.
+TM-03-V1: Run `cargo test --example box_office only_the_paid_buyer_enters_once`. Confirm that a repeated payment event after admission cannot authorize another entry.
 
-Residual risk: The example serializes scans. Separate gate processes would need an atomic update to a shared ledger.
+TM-03-T2: A different buyer presents a valid seat number and consumes the owner's ticket.
+
+TM-03-C2: Match the buyer ID supplied by the scanner to the owner in `Paid` before changing the ledger.
+
+TM-03-V2: In the same test, buyer 77 must receive `Deny` for seat 12. Buyer 42 must still receive `Admit` on the next scan.
+
+Residual risk: The test uses sequential scans against one ledger. It cannot establish single-use admission across gates with separate offline copies.
 
 ## Mappings
 
@@ -62,10 +68,10 @@ Standards: STRIDE, elevation of privilege
 ```mermaid
 flowchart LR
     n0["Gate scanner"]
-    n1["Gate handler"]
-    n0 -->|"Seat and buyer ID"| n1
+    n1["Admission control"]
+    n0 -->|"Seat 12, buyer 42"| n1
     n2["Ticket ledger"]
-    n1 -->|"Check and consume"| n2
+    n1 -->|"Paid to used"| n2
 ```
 
 <!-- threatmap:end -->

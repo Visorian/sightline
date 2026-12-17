@@ -1,6 +1,6 @@
-# TM-04 Audit data minimization
+# TM-04 Attendance disclosure (medium impact)
 
-Summary: Count admissions and denials without keeping buyer or seat identifiers in the gate log.
+Summary: Information disclosure. Staff can count admissions but cannot use the log alone to reconstruct buyer 42's movements.
 
 ## Requirements
 
@@ -14,11 +14,11 @@ Observed behavior: The gate appends a decision to an in-memory list and the driv
 
 Asset: Buyer identity and attendance history
 
-Zones: Gate handler, venue audit log
+Zones: Admission control, staff-readable audit log
 
 | From | To | Channel | Authority |
 | --- | --- | --- | --- |
-| Gate handler | Audit log | Admit or deny | Gate handler |
+| Admission control | Audit log (no IDs) | Admit or Deny | The gate appends outcomes without buyer or seat identifiers |
 
 ## Threats and controls
 
@@ -26,13 +26,13 @@ TM-04-T1: A log entry includes the scan request and exposes the buyer's attendan
 
 Impact: Medium. A buyer's attendance becomes visible outside the booking system.
 
-Likelihood: A change to record diagnostic details could include the original request.
+Likelihood: Possible when a diagnostic change adds request details to a log.
 
 TM-04-C1: The audit log stores only `Admit` or `Deny`. Neither variant carries a buyer or seat ID.
 
 TM-04-V1: Run `cargo test --example box_office audit_records_only_the_scan_outcomes`. The printed list must contain exactly the two decisions in scan order.
 
-Residual risk: A person who observes the queue could correlate the order of scans with individual guests.
+Residual risk: Queue order can still link an outcome to a guest. Staff cannot use the outcome log alone to distinguish a ticket replay from two different denials.
 
 ## Mappings
 
@@ -60,9 +60,9 @@ Standards: STRIDE, information disclosure
 
 ```mermaid
 flowchart LR
-    n0["Gate handler"]
-    n1["Audit log"]
-    n0 -->|"Admit or deny"| n1
+    n0["Admission control"]
+    n1["Audit log (no IDs)"]
+    n0 -->|"Admit or Deny"| n1
 ```
 
 <!-- threatmap:end -->
