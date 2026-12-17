@@ -6,18 +6,18 @@
 
 **Find the calls your threat model misses.** Threatmap traces routes and service calls across Git repositories, shows where they cross trust boundaries and identifies the decisions a pull request affects.
 
-**Can the same ticket admit two people?** The [concert box office](examples/box_office/threat-model/README.md) is a runnable Rust example. Follow the gate scanner to the ticket ledger in TM-03, then check what the gate records in TM-04.
+**Can one payment admit two people?** Follow seat 12 through the [box office threat model](examples/box_office/threat-model.md). The Rust tests check whether a late payment confirmation can make a used ticket valid again.
 
-![Threatmap diagrams the box office's declared flows. TM-01 reserves a seat, TM-02 confirms payment, TM-03 checks and consumes the ticket, and TM-04 records the outcome in the audit log.](docs/box-office.svg)
+![The buyer reserves a seat through TM-01. The payment provider confirms the price through TM-02. The gate checks the ticket ledger through TM-03 and logs the outcome without identifiers through TM-04.](docs/box-office.svg)
 
-| Decision | Threat | Control |
+| Threat | Impact | Control |
 | --- | --- | --- |
-| [TM-01](examples/box_office/threat-model/TM-01-reservations.md) | Double booking | Reserve only vacant seats |
-| [TM-02](examples/box_office/threat-model/TM-02-payments.md) | Underpayment | Require full payment for a held seat |
-| [TM-03](examples/box_office/threat-model/TM-03-admission.md) | Ticket reuse | Check the buyer and mark the ticket used |
-| [TM-04](examples/box_office/threat-model/TM-04-audit.md) | Disclosure of attendance | Log only the admission decision |
+| [TM-01 · Reservation overwrite](examples/box_office/threat-model/TM-01-reservations.md) | High | Reserve only vacant seats |
+| [TM-02 · Payment tampering](examples/box_office/threat-model/TM-02-payments.md) | High | Accept exactly €25 once per held seat |
+| [TM-03 · Ticket replay](examples/box_office/threat-model/TM-03-admission.md) | High | Match the buyer and mark the ticket used before entry |
+| [TM-04 · Attendance disclosure](examples/box_office/threat-model/TM-04-audit.md) | Medium | Record only `Admit` or `Deny` |
 
-[Full-size diagram](docs/box-office.svg) · [Run the example and export the viewer](docs/diagram.md#concert-box-office) · [Threatmap's own model](docs/threat-model/README.md)
+[Full-size diagram](docs/box-office.svg) · [Decision index](examples/box_office/threat-model/README.md) · [Run the example and export the viewer](docs/diagram.md#concert-box-office) · [Threatmap's own model](docs/threat-model/README.md)
 
 ## Try it in a checkout
 
