@@ -1,0 +1,8 @@
+defaults: &defaults
+  methods: [GET, HEAD]
+route:
+  <<: *defaults
+  path: /seats
+---
+description: |
+  Seat availability

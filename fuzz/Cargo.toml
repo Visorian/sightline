@@ -1,0 +1,20 @@
+[package]
+name = "threatmap-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+anyhow = "1.0.105"
+libfuzzer-sys = "0.4"
+yaml-rust2 = { version = "0.13.2", default-features = false }
+
+[[bin]]
+name = "documents"
+path = "fuzz_targets/documents.rs"
+test = false
+doc = false
+bench = false
